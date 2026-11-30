@@ -1,0 +1,510 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>意符文化办公室白模</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+  /* 布局：整屏 3D 画布，像建筑模型台；信息卡贴左上，视角工具条贴底部中间。刻意只做浅色一套（白模摄影棚） */
+  :root {
+    --studio: #eceef1;        /* 背景：偏冷的浅灰，接近模型摄影棚 */
+    --paper: rgba(255, 255, 255, 0.86);
+    --ink: #1c2530;           /* 主文字 */
+    --muted: #6b7682;         /* 次要文字 */
+    --line: rgba(28, 37, 48, 0.12);
+    --glass: #3f79a8;         /* 强调色：取自玻璃的冷蓝 */
+    --font-text: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: light;
+  }
+  html, body { height: 100%; }
+  body { background: var(--studio); color: var(--ink); font-family: var(--font-text); overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; touch-action: none; }
+
+  .ui {
+    position: fixed; inset: 0; pointer-events: none;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+  }
+  .ui > * { pointer-events: auto; }
+
+  .card {
+    align-self: flex-start; max-width: min(340px, 100%);
+    background: var(--paper); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px;
+    display: grid; gap: 10px;
+  }
+  .eyebrow { font: 500 11px/1 var(--font-data); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; text-wrap: balance; }
+  .facts { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 18px; justify-content: start; }
+  .facts dt { font-size: 11px; color: var(--muted); }
+  .facts dd { margin: 0; font: 500 15px/1.2 var(--font-data); font-variant-numeric: tabular-nums; }
+  .facts dd small { font-size: 11px; color: var(--muted); margin-left: 2px; }
+  .src { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+  .bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .bar {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 4px;
+    background: var(--paper); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px; max-width: 100%;
+  }
+  .bar .sep { width: 1px; background: var(--line); margin: 4px 4px; }
+  .bar button {
+    font: 500 13px/1 var(--font-text); color: var(--ink); background: transparent;
+    border: 0; border-radius: 4px; padding: 9px 14px; cursor: pointer; min-height: 34px;
+  }
+  .bar button:hover { background: rgba(28, 37, 48, 0.06); }
+  .bar button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .bar button:focus-visible { outline: 2px solid var(--glass); outline-offset: 1px; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; text-shadow: 0 0 6px var(--studio); }
+
+  #status {
+    position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
+    font: 500 13px/1.6 var(--font-data); color: var(--muted); text-align: center; padding: 0 24px;
+  }
+  #status[hidden] { display: none !important; }
+  .tag {
+    font: 500 12px/1 var(--font-text); color: var(--ink); background: rgba(255, 255, 255, 0.9);
+    border: 1px solid var(--line); border-radius: 3px; padding: 4px 7px; white-space: nowrap;
+    pointer-events: none; user-select: none;
+  }
+  .tags-off .tag { display: none; }
+  .tag.tower-tag { display: none; background: var(--ink); color: #fff; border-color: var(--ink); }
+  .mode-tower .tag { display: none; }
+  .mode-tower .tag.tower-tag { display: block; }
+  .tags-off .tag.tower-tag { display: none; }
+
+  @media (max-width: 520px) {
+    .card { padding: 12px 14px; gap: 8px; }
+    h1 { font-size: 16px; }
+    .bar button { padding: 9px 10px; }
+    .hint .desk { display: none; }
+  }
+  @media (hover: hover) { .hint .touch { display: none; } }
+  @media (hover: none) { .hint .desk { display: none; } }
+</style>
+
+<div id="stage"></div>
+<div id="status">正在载入模型</div>
+
+<div class="ui">
+  <section class="card" aria-label="项目信息">
+    <div class="eyebrow">中海中心 · 18F</div>
+    <h1>意符文化办公室</h1>
+    <dl class="facts">
+      <div><dt>使用面积</dt><dd>273.8<small>m²</small></dd></div>
+      <div><dt>工位</dt><dd>48</dd></div>
+      <div><dt>会议座位</dt><dd>18</dd></div>
+    </dl>
+    <div class="src">依据《意符文化-施工图-202600926》及平面布置图建模，办公室净高 3.0 m，柱 900×900。塔楼按楼板轮廓简化，层高 4.2 m、共 40 层为示意值</div>
+  </section>
+
+  <div class="bottom">
+    <div class="bar" role="toolbar" aria-label="视角与显示">
+      <button id="v-axo" type="button" aria-pressed="true">轴测</button>
+      <button id="v-top" type="button" aria-pressed="false">俯视</button>
+      <button id="v-eye" type="button" aria-pressed="false">入口人视</button>
+      <button id="v-tower" type="button" aria-pressed="false">整栋大楼</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="t-lamp" type="button" aria-pressed="true">室内灯光</button>
+      <button id="t-spin" type="button" aria-pressed="false">自动旋转</button>
+      <button id="t-tags" type="button" aria-pressed="true">区域标签</button>
+    </div>
+    <div class="hint">
+      <span class="desk">左键拖动旋转 · 滚轮缩放 · 右键拖动平移</span>
+      <span class="touch">单指旋转 · 双指缩放和平移</span>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+// 性能取向：不用后期（AO/光追类）、不用透射玻璃、不用面光源；阴影只算一次；按材质合并网格；画面静止时不重绘
+
+const stage = document.getElementById('stage');
+const status = document.getElementById('status');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BG = new THREE.Color('#eceef1');
+
+// ---------- 渲染器：中性色调映射；曝光压到 0.85，近白材质叠灯光时不顶满 ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const dpr = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(dpr);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;      // 方差阴影：可以做大半径模糊，边缘像阴天一样化开
+renderer.shadowMap.autoUpdate = false;              // 场景和太阳都不动：阴影只在载入后算一次
+stage.appendChild(renderer.domElement);
+
+const labels = new CSS2DRenderer();
+labels.setSize(innerWidth, innerHeight);
+labels.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+stage.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = BG;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // 漫射环境光 + 玻璃反射
+scene.environmentIntensity = 0.5;
+scene.fog = new THREE.Fog(BG, 60, 200);              // 让下部楼层逐渐融进背景，读出"高层"
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 0.4;
+controls.autoRotateSpeed = 0.45;
+
+// ---------- 灯光：天空半球光 + 柔和主光（大半径软阴影） + 冷色补光 + 极弱轮廓光 ----------
+// 主光压低、天光抬高：明暗反差小，阴影只是一层淡淡的灰
+const hemi = new THREE.HemisphereLight('#f5f7f9', '#b9c0c8', 1.0);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff6ea', 1.15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);          // 4096 在旋转时阴影边缘更容易闪
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;                // 压 shadow acne
+sun.shadow.radius = 16;                      // 阴影边缘模糊半径（像素）
+sun.shadow.blurSamples = 24;
+scene.add(sun, sun.target);
+const fill = new THREE.DirectionalLight('#dfe6ee', 0.5);
+scene.add(fill);
+const rim = new THREE.DirectionalLight('#f2f4f6', 0.12);
+scene.add(rim);
+
+// ---------- 按需渲染：只有镜头在动、动画中或切换显示时才重绘 ----------
+let dirty = true;
+const redraw = () => { dirty = true; };
+controls.addEventListener('change', redraw);
+
+// ---------- 载入模型 ----------
+const tagRoot = new THREE.Group();
+scene.add(tagRoot);
+let C = new THREE.Vector3(), R = 15, entry = null, size = new THREE.Vector3(15, 0, 24);
+const spots = {};
+const lamps = [], upper = [];
+const lampLights = new THREE.Group();
+scene.add(lampLights);
+const towerBox = new THREE.Box3();
+let mode = 'office';
+
+// 共享材质：同一种材质只建一次，后面才能按材质合并网格
+const GLASS = new THREE.MeshStandardMaterial({    // 轻量玻璃：半透明 + 环境反射，不做透射（透射每帧要多渲染一遍场景）
+  name: 'Glass', color: '#dcebf3', roughness: 0.08, metalness: 0, transparent: true, opacity: 0.22,
+  envMapIntensity: 1.1, depthWrite: false, side: THREE.DoubleSide,
+});
+const LAMP = new THREE.MeshBasicMaterial({ name: 'LampGlow', color: '#fff0da' });
+const GHOST = {
+  TowerGlass: new THREE.MeshLambertMaterial({ color: '#c3ccd4', transparent: true, opacity: 0.16, depthWrite: false }),
+  other: new THREE.MeshLambertMaterial({ color: '#eef0f2', transparent: true, opacity: 0.42, depthWrite: false }),
+};
+const topName = (o, root) => { let n = o; while (n.parent && n.parent !== root) n = n.parent; return n.name || ''; };
+
+function setupMaterials(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material;
+    const top = topName(o, root);
+    if (top.startsWith('Tower_')) towerBox.expandByObject(o);
+    if (m.name === 'LampGlow') {                       // 灯具发光面：不受光照，直接是暖白
+      o.material = LAMP;
+      o.castShadow = false; o.receiveShadow = false;
+      lamps.push(o);
+      return;
+    }
+    if (/^Tower_(above|roof)/.test(top)) {             // 上部楼层：只在「整栋大楼」里出现，半透明，露出 18F
+      o.material = m.name === 'TowerGlass' ? GHOST.TowerGlass : GHOST.other;
+      o.castShadow = false; o.receiveShadow = false; o.visible = false;
+      upper.push(o);
+      return;
+    }
+    if (top.startsWith('Tower_below')) { o.castShadow = false; }
+    if (m.name === 'Glass') {
+      o.material = GLASS;
+      o.castShadow = false; o.receiveShadow = false;
+      return;
+    }
+    // 白模：按构件压明度，整体离开 1.0 峰值；柱子明显更深，读作实心混凝土
+    if (m.color) {
+      const shade = {
+        Floor: 0.86, Slab: 0.76, Wall: 0.92, Column: 0.62,
+        DeskTop: 0.93, DeskLeg: 0.78, Chair: 0.82, Cabinet: 0.88,
+        Wood: 0.90, Monitor: 0.74, Screen: 0.82, Divider: 0.87,
+        WhiteBoard: 0.94, Frame: 0.82, RugMeet: 0.80,
+        Core: 0.82, TowerGlass: 0.70, TowerBand: 0.90,
+        PodFrame: 0.46, Sofa: 0.80,
+      }[m.name] ?? 0.88;
+      m.color.multiplyScalar(shade / Math.max(m.color.r, m.color.g, m.color.b, 1e-4));
+    }
+    if ('roughness' in m) m.roughness = Math.max(m.roughness ?? 0.9, 0.85);
+    if ((m.metalness ?? 0) > 0.15) m.metalness = 0.15;
+    m.envMapIntensity = 0.3;
+    m.polygonOffset = true;                 // 共面板材的 z-fighting 会在旋转时闪
+    m.polygonOffsetFactor = 1;
+    m.polygonOffsetUnits = 1;
+    const flat = /^(Floor|RugMeet|Slab)$/.test(m.name);
+    if (!top.startsWith('Tower_below')) o.castShadow = !flat;
+    o.receiveShadow = true;
+    if (o.name === 'Floor') { o.position.y += 0.001; o.renderOrder = 1; }   // 与楼板顶面几乎共面
+  });
+}
+
+// 室内光源：不用实时灯，按灯位分区在地面铺一层很淡的暖色光晕（渐变贴图，只调色不提亮），几乎零开销
+function addLampGlow() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d'), grd = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,196,130,1)'); grd.addColorStop(0.6, 'rgba(255,196,130,0.5)'); grd.addColorStop(1, 'rgba(255,196,130,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  const glowMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0.16,
+    depthWrite: false, fog: false, toneMapped: false,
+  });
+  const cells = new Map(), p = new THREE.Vector3();
+  for (const l of lamps) {
+    l.getWorldPosition(p);
+    const key = Math.floor(p.x / 5) + ',' + Math.floor(p.z / 5);
+    const c = cells.get(key) || new THREE.Box3();
+    c.expandByPoint(p); cells.set(key, c);
+  }
+  const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  for (const b of cells.values()) {
+    const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+    const m = new THREE.Mesh(plane, glowMat);
+    m.scale.set(Math.max(sz.x + 3, 3.5), 1, Math.max(sz.z + 3, 3.5));
+    m.position.set(c.x, 0.02, c.z);
+    m.renderOrder = 2;
+    lampLights.add(m);
+  }
+}
+
+// 按「分组 + 材质 + 阴影设置」把几百个物体合并成几十个网格，绘制调用从几百次降到几十次
+function mergeStatic(root) {
+  root.updateMatrixWorld(true);
+  const lampSet = new Set(lamps), upperSet = new Set(upper), meshes = [], groups = new Map();
+  root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
+    const tag = lampSet.has(o) ? 'lamp' : upperSet.has(o) ? 'upper' : 'static';
+    const key = [tag, o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder].join('|');
+    const g = o.geometry.clone();
+    for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+    g.applyMatrix4(o.matrixWorld);
+    const e = groups.get(key) || { tag, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, order: o.renderOrder, list: [] };
+    e.list.push(g); groups.set(key, e);
+    o.parent.remove(o);
+  }
+  lamps.length = 0; upper.length = 0;
+  for (const e of groups.values()) {
+    const m = new THREE.Mesh(mergeGeometries(e.list, false), e.mat);
+    m.castShadow = e.cast; m.receiveShadow = e.recv; m.renderOrder = e.order;
+    if (e.tag === 'lamp') lamps.push(m);
+    if (e.tag === 'upper') { m.visible = false; upper.push(m); }
+    scene.add(m);
+  }
+  return groups.size;
+}
+
+function addTags(root) {
+  root.traverse(o => {
+    if (!o.name || !o.name.startsWith('Label_')) return;
+    const el = document.createElement('div');
+    el.className = 'tag';
+    el.textContent = o.name.slice(6).replace(/_/g, ' ');
+    const t = new CSS2DObject(el);
+    o.getWorldPosition(t.position); t.position.y = 0.9;
+    spots[el.textContent] = t.position.clone();
+    tagRoot.add(t);
+  });
+  const el = document.createElement('div');          // 整栋大楼视角里标出本层
+  el.className = 'tag tower-tag';
+  el.textContent = '意符文化 · 18F';
+  const t = new CSS2DObject(el);
+  t.position.set(C.x, 1.5, C.z);
+  tagRoot.add(t);
+}
+
+function frame(root) {
+  const floor = root.getObjectByName('Floor') || root;
+  const box = new THREE.Box3().setFromObject(floor);
+  box.getCenter(C); C.y = 0;
+  box.getSize(size);
+  R = size.length() / 2;
+  // 主光从东南上方斜照，阴影投向西北，和参考图一致；阴影范围覆盖本层整块楼板（含核心筒）
+  const plate = root.getObjectByName('Tower_plate');
+  const pb = plate ? new THREE.Box3().setFromObject(plate) : box;
+  const PC = pb.getCenter(new THREE.Vector3()).setY(0), PR = pb.getSize(new THREE.Vector3()).length() / 2;
+  sun.position.set(PC.x + PR * 0.7, PR * 1.3, PC.z + PR * 0.9);
+  sun.target.position.copy(PC);
+  Object.assign(sun.shadow.camera, { left: -PR, right: PR, top: PR, bottom: -PR, near: 1.0, far: PR * 3.2 });
+  sun.shadow.camera.updateProjectionMatrix();
+  fill.position.set(C.x - R, R * 0.8, C.z - R * 0.6);
+  rim.position.set(C.x - R * 0.8, R * 0.5, C.z - R * 0.9);
+  controls.maxDistance = 650;
+  // 城市地面：在塔楼底部，带一圈很淡的接触阴影
+  if (towerBox.isEmpty()) towerBox.copy(pb);
+  const gy = towerBox.min.y - 0.05, tc = towerBox.getCenter(new THREE.Vector3());
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: '#e1e4e8', roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(tc.x, gy, tc.z);
+  scene.add(ground);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g2 = cv.getContext('2d'), grd = g2.createRadialGradient(64, 64, 10, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(40,48,56,0.35)'); grd.addColorStop(1, 'rgba(40,48,56,0)');
+  g2.fillStyle = grd; g2.fillRect(0, 0, 128, 128);
+  const fp = towerBox.getSize(new THREE.Vector3());
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(fp.x * 1.9, fp.z * 1.9),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+  contact.rotation.x = -Math.PI / 2; contact.position.set(tc.x, gy + 0.03, tc.z);
+  scene.add(contact);
+  const e = root.getObjectByName('Spot_entrance');
+  if (e) entry = e.getWorldPosition(new THREE.Vector3());
+}
+
+const VIEWS = {
+  axo: () => ({ pos: new THREE.Vector3(C.x + R * 0.95, R * 1.35, C.z + R * 1.55), target: C.clone() }),
+  top: () => {   // 按画面比例取景，留出上下工具栏的空间
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const d = Math.max(size.z * 1.3 / (2 * tan), size.x * 1.15 / (2 * tan * camera.aspect));
+    return { pos: new THREE.Vector3(C.x, d, C.z + 0.01), target: C.clone() };
+  },
+  eye: () => {   // 站在入口门内，朝西北望向开放工位和 TV 角
+    const p = entry ? entry.clone() : C.clone();
+    const key = Object.keys(spots).find(k => k.startsWith('TV'));
+    const t = (spots[key] || C).clone(); t.y = 1.2;
+    p.y = 1.6;
+    p.add(new THREE.Vector3().subVectors(p, t).setY(0).normalize().multiplyScalar(0.3));
+    return { pos: p, target: t };
+  },
+  tower: () => {   // 整栋塔楼，从东南方向略仰视
+    const c = towerBox.getCenter(new THREE.Vector3()), s = towerBox.getSize(new THREE.Vector3());
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const d = Math.max(s.y * 1.25 / (2 * tan), Math.hypot(s.x, s.z) * 1.2 / (2 * tan * camera.aspect));
+    return { pos: c.clone().add(new THREE.Vector3(0.62, 0.22, 0.75).normalize().multiplyScalar(d)), target: c };
+  },
+};
+
+function setMode(m) {   // office：只看本层，下部楼层融进雾里；tower：显示整栋，上部楼层半透明
+  mode = m;
+  for (const o of upper) o.visible = m === 'tower';
+  labels.domElement.classList.toggle('mode-tower', m === 'tower');
+  redraw();
+}
+
+let tween = null;
+function goView(name, instant = false) {
+  setMode(name === 'tower' ? 'tower' : 'office');
+  const v = VIEWS[name]();
+  document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'v-' + name)));
+  if (instant || reduceMotion) {
+    camera.position.copy(v.pos); controls.target.copy(v.target); controls.update(); tween = null; return;
+  }
+  tween = { t0: performance.now(), dur: 1100, p0: camera.position.clone(), q0: controls.target.clone(), p1: v.pos, q1: v.target };
+}
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+async function load() {
+  try {
+    const res = await fetch('office-glb.txt', { cache: 'no-cache' });   // GLB 以 base64 文本随页面发布
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const bin = atob((await res.text()).trim());
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    const gltf = await new GLTFLoader().parseAsync(buf.buffer, '');
+    const root = gltf.scene;
+    scene.add(root);
+    root.updateMatrixWorld(true);
+    setupMaterials(root);
+    frame(root);
+    addTags(root);
+    addLampGlow();
+    const n = mergeStatic(root);
+    renderer.shadowMap.needsUpdate = true;          // 合并完成后算一次阴影
+    console.info('合并后网格数', n);
+    goView('axo', true);
+    status.hidden = true;
+  } catch (err) {
+    status.textContent = '模型没有载入成功（' + err.message + '），请刷新页面重试';
+  }
+}
+
+// ---------- 交互 ----------
+document.getElementById('v-axo').onclick = () => goView('axo');
+document.getElementById('v-top').onclick = () => goView('top');
+document.getElementById('v-eye').onclick = () => goView('eye');
+document.getElementById('v-tower').onclick = () => goView('tower');
+const lampBtn = document.getElementById('t-lamp');
+lampBtn.onclick = () => {
+  const on = lampBtn.getAttribute('aria-pressed') !== 'true';
+  lampBtn.setAttribute('aria-pressed', String(on));
+  lampLights.visible = on;
+  LAMP.color.set(on ? '#fff0da' : '#d8d6d2');
+  redraw();
+};
+const spinBtn = document.getElementById('t-spin');
+spinBtn.onclick = () => {
+  controls.autoRotate = !controls.autoRotate;
+  spinBtn.setAttribute('aria-pressed', String(controls.autoRotate));
+  redraw();
+};
+const tagBtn = document.getElementById('t-tags');
+tagBtn.onclick = () => {
+  const on = tagBtn.getAttribute('aria-pressed') !== 'true';
+  tagBtn.setAttribute('aria-pressed', String(on));
+  labels.domElement.classList.toggle('tags-off', !on);
+  redraw();
+};
+controls.addEventListener('start', () => {   // 用户一拖动就停止镜头动画，视角按钮不再高亮
+  tween = null;
+  document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  labels.setSize(innerWidth, innerHeight);
+  redraw();
+});
+
+renderer.setAnimationLoop(now => {
+  if (tween) {
+    const k = Math.min(1, (now - tween.t0) / tween.dur), e = ease(k);
+    camera.position.lerpVectors(tween.p0, tween.p1, e);
+    controls.target.lerpVectors(tween.q0, tween.q1, e);
+    if (k >= 1) tween = null;
+    dirty = true;
+  }
+  if (controls.update()) dirty = true;               // 阻尼惯性、自动旋转期间返回 true
+  if (!dirty) return;                                // 画面静止：不重绘，GPU 空闲
+  dirty = false;
+  const showLamps = camera.position.y < 2.9;       // 只在人视高度显示灯具本体
+  if (lamps.length && lamps[0].visible !== showLamps) for (const l of lamps) l.visible = showLamps;
+  if (mode === 'office') {   // 雾从镜头焦点之后开始，本层始终清晰，往下的楼层逐渐淡出
+    const dist = camera.position.distanceTo(controls.target);
+    scene.fog.near = dist + R * 1.8; scene.fog.far = scene.fog.near + R * 5;
+  } else {
+    scene.fog.near = 5000; scene.fog.far = 6000;
+  }
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+});
+
+load();
+</script>
