@@ -98,7 +98,7 @@
     <h1>意符文化办公室</h1>
     <dl class="facts">
       <div><dt>使用面积</dt><dd>273.8<small>m²</small></dd></div>
-      <div><dt>工位</dt><dd>52</dd></div>
+      <div><dt>工位</dt><dd>46</dd></div>
       <div><dt>会议座位</dt><dd>24</dd></div>
     </dl>
     <div class="src">依据《意符文化-施工图-202600926》及平面布置图建模，办公室净高 3.0 m，柱 900×900。塔楼按楼板轮廓简化，层高 4.2 m、共 40 层为示意值</div>
@@ -142,7 +142,7 @@ const status = document.getElementById('status');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const BG = new THREE.Color('#eceef1');
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
-const EXPOSURE = num('exp', 0.88), HEMI = num('hemi', 0.45), SUN = num('sun', 2.6), FILL = num('fill', 0.22), ENV = num('env', 0.28);
+const EXPOSURE = num('exp', 0.88), HEMI = num('hemi', 0.5), SUN = num('sun', 1.7), FILL = num('fill', 0.18), ENV = num('env', 0.3), CEIL = num('ceil', 0.75);
 
 // ---------- 渲染器：AgX 色调映射（高光柔和滚降，白墙不会一片死白）；曝光再压一档 ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -152,7 +152,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // 写实投影：贴地处清晰、边缘略软，不再是一层淡灰雾
+renderer.shadowMap.type = THREE.PCFShadowMap;      // 写实投影 + radius 模糊：轮廓清楚但边缘柔和，配合顶光不显生硬
 renderer.shadowMap.autoUpdate = false;              // 场景和太阳都不动：阴影只在载入后算一次
 stage.appendChild(renderer.domElement);
 
@@ -185,11 +185,15 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);          // 阴影只算一次，4096 不影响帧率；桌椅腿的细影也能出来
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.06;                // 压 shadow acne（大面积顶面的条纹）
+sun.shadow.radius = 5;                       // 阴影边缘柔化（像素）
 scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight('#dfe6ee', FILL);
 scene.add(fill);
 const rim = new THREE.DirectionalLight('#f2f4f6', 0.08);
 scene.add(rim);
+// 室内顶光：几乎正上方的暖白柔光、不投影，模拟吊顶灯均匀照亮地面和桌面；和天光叠加后把阳光的明暗反差压柔
+const ceilLight = new THREE.DirectionalLight('#fff3e4', CEIL);
+scene.add(ceilLight, ceilLight.target);
 
 // ---------- 按需渲染：只有镜头在动、动画中或切换显示时才重绘 ----------
 let dirty = true;
@@ -250,7 +254,7 @@ function setupMaterials(root) {
         DeskTop: 0.93, DeskLeg: 0.78, Chair: 0.82, Cabinet: 0.88,
         Wood: 0.90, Monitor: 0.74, Screen: 0.82, Divider: 0.87,
         WhiteBoard: 0.94, Frame: 0.82, RugMeet: 0.80,
-        Core: 0.58, TowerGlass: 0.70, TowerBand: 0.90,   // 核心筒实体压暗，像平面图的斜线填充，走廊一眼能读出来
+        Core: 0.58, Ceiling: 0.80, TowerGlass: 0.70, TowerBand: 0.90,   // 核心筒实体压暗，像平面图的斜线填充，走廊一眼能读出来
         PodFrame: 0.46, Sofa: 0.80, Carton: 0.78, LiftDoor: 0.62,
       }[m.name] ?? 0.88;
       m.color.multiplyScalar(shade / Math.max(m.color.r, m.color.g, m.color.b, 1e-4));
@@ -263,7 +267,7 @@ function setupMaterials(root) {
     m.polygonOffsetUnits = 1;
     const flat = /^(Floor|RugMeet|Slab)$/.test(m.name);
     if (!top.startsWith('Tower_below')) o.castShadow = !flat;
-    o.receiveShadow = m.name !== 'Core';     // 核心筒大顶面接收阴影会出细纹，且本身就是深色实体
+    o.receiveShadow = !/^(Core|Ceiling)$/.test(m.name);   // 核心筒、封顶的大顶面接收阴影会出细纹
     if (o.name === 'Floor') { o.position.y += 0.001; o.renderOrder = 1; }   // 与楼板顶面几乎共面
   });
 }
@@ -359,6 +363,7 @@ function frame(root) {
   sun.shadow.camera.updateProjectionMatrix();
   fill.position.set(C.x + R, R * 0.8, C.z - R * 0.4);
   rim.position.set(C.x - R * 0.8, R * 0.5, C.z - R * 0.9);
+  ceilLight.position.set(C.x + 1, R * 2, C.z + 2); ceilLight.target.position.copy(C);
   controls.maxDistance = 650;
   // 城市地面：在塔楼底部，带一圈很淡的接触阴影
   if (towerBox.isEmpty()) towerBox.copy(pb);
