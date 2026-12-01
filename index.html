@@ -98,8 +98,8 @@
     <h1>意符文化办公室</h1>
     <dl class="facts">
       <div><dt>使用面积</dt><dd>273.8<small>m²</small></dd></div>
-      <div><dt>工位</dt><dd>48</dd></div>
-      <div><dt>会议座位</dt><dd>18</dd></div>
+      <div><dt>工位</dt><dd>52</dd></div>
+      <div><dt>会议座位</dt><dd>24</dd></div>
     </dl>
     <div class="src">依据《意符文化-施工图-202600926》及平面布置图建模，办公室净高 3.0 m，柱 900×900。塔楼按楼板轮廓简化，层高 4.2 m、共 40 层为示意值</div>
   </section>
@@ -111,7 +111,6 @@
       <button id="v-eye" type="button" aria-pressed="false">入口人视</button>
       <button id="v-tower" type="button" aria-pressed="false">整栋大楼</button>
       <span class="sep" aria-hidden="true"></span>
-      <button id="t-lamp" type="button" aria-pressed="true">室内灯光</button>
       <button id="t-spin" type="button" aria-pressed="false">自动旋转</button>
       <button id="t-tags" type="button" aria-pressed="true">区域标签</button>
     </div>
@@ -136,21 +135,24 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // 性能取向：不用后期（AO/光追类）、不用透射玻璃、不用面光源；阴影只算一次；按材质合并网格；画面静止时不重绘
+// 11/30：吊顶灯具已从模型里去掉（灯光开关一并去掉）；打光整体压暗，阴影改成清晰的 PCF 软阴影，读起来更像实拍
 
 const stage = document.getElementById('stage');
 const status = document.getElementById('status');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const BG = new THREE.Color('#eceef1');
+const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
+const EXPOSURE = num('exp', 0.88), HEMI = num('hemi', 0.45), SUN = num('sun', 2.6), FILL = num('fill', 0.22), ENV = num('env', 0.28);
 
-// ---------- 渲染器：中性色调映射；曝光压到 0.85，近白材质叠灯光时不顶满 ----------
+// ---------- 渲染器：AgX 色调映射（高光柔和滚降，白墙不会一片死白）；曝光再压一档 ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 const dpr = Math.min(devicePixelRatio, 1.5);
 renderer.setPixelRatio(dpr);
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.NeutralToneMapping;
-renderer.toneMappingExposure = 0.85;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.VSMShadowMap;      // 方差阴影：可以做大半径模糊，边缘像阴天一样化开
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // 写实投影：贴地处清晰、边缘略软，不再是一层淡灰雾
 renderer.shadowMap.autoUpdate = false;              // 场景和太阳都不动：阴影只在载入后算一次
 stage.appendChild(renderer.domElement);
 
@@ -163,7 +165,7 @@ const scene = new THREE.Scene();
 scene.background = BG;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // 漫射环境光 + 玻璃反射
-scene.environmentIntensity = 0.5;
+scene.environmentIntensity = ENV;
 scene.fog = new THREE.Fog(BG, 60, 200);              // 让下部楼层逐渐融进背景，读出"高层"
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 2000);
@@ -175,20 +177,18 @@ controls.minDistance = 0.4;
 controls.autoRotateSpeed = 0.45;
 
 // ---------- 灯光：天空半球光 + 柔和主光（大半径软阴影） + 冷色补光 + 极弱轮廓光 ----------
-// 主光压低、天光抬高：明暗反差小，阴影只是一层淡淡的灰
-const hemi = new THREE.HemisphereLight('#f5f7f9', '#b9c0c8', 1.0);
+// 11/30：天光、环境光压低，主光（太阳）加强并放低角度 → 亮面不过曝、背光面和投影有足够的明暗反差
+const hemi = new THREE.HemisphereLight('#eef2f6', '#9da5ae', HEMI);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight('#fff6ea', 1.15);
+const sun = new THREE.DirectionalLight('#fff3e2', SUN);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);          // 4096 在旋转时阴影边缘更容易闪
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.04;                // 压 shadow acne
-sun.shadow.radius = 16;                      // 阴影边缘模糊半径（像素）
-sun.shadow.blurSamples = 24;
+sun.shadow.mapSize.set(4096, 4096);          // 阴影只算一次，4096 不影响帧率；桌椅腿的细影也能出来
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.06;                // 压 shadow acne（大面积顶面的条纹）
 scene.add(sun, sun.target);
-const fill = new THREE.DirectionalLight('#dfe6ee', 0.5);
+const fill = new THREE.DirectionalLight('#dfe6ee', FILL);
 scene.add(fill);
-const rim = new THREE.DirectionalLight('#f2f4f6', 0.12);
+const rim = new THREE.DirectionalLight('#f2f4f6', 0.08);
 scene.add(rim);
 
 // ---------- 按需渲染：只有镜头在动、动画中或切换显示时才重绘 ----------
@@ -250,8 +250,8 @@ function setupMaterials(root) {
         DeskTop: 0.93, DeskLeg: 0.78, Chair: 0.82, Cabinet: 0.88,
         Wood: 0.90, Monitor: 0.74, Screen: 0.82, Divider: 0.87,
         WhiteBoard: 0.94, Frame: 0.82, RugMeet: 0.80,
-        Core: 0.82, TowerGlass: 0.70, TowerBand: 0.90,
-        PodFrame: 0.46, Sofa: 0.80,
+        Core: 0.58, TowerGlass: 0.70, TowerBand: 0.90,   // 核心筒实体压暗，像平面图的斜线填充，走廊一眼能读出来
+        PodFrame: 0.46, Sofa: 0.80, Carton: 0.78, LiftDoor: 0.62,
       }[m.name] ?? 0.88;
       m.color.multiplyScalar(shade / Math.max(m.color.r, m.color.g, m.color.b, 1e-4));
     }
@@ -263,7 +263,7 @@ function setupMaterials(root) {
     m.polygonOffsetUnits = 1;
     const flat = /^(Floor|RugMeet|Slab)$/.test(m.name);
     if (!top.startsWith('Tower_below')) o.castShadow = !flat;
-    o.receiveShadow = true;
+    o.receiveShadow = m.name !== 'Core';     // 核心筒大顶面接收阴影会出细纹，且本身就是深色实体
     if (o.name === 'Floor') { o.position.y += 0.001; o.renderOrder = 1; }   // 与楼板顶面几乎共面
   });
 }
@@ -352,11 +352,12 @@ function frame(root) {
   const plate = root.getObjectByName('Tower_plate');
   const pb = plate ? new THREE.Box3().setFromObject(plate) : box;
   const PC = pb.getCenter(new THREE.Vector3()).setY(0), PR = pb.getSize(new THREE.Vector3()).length() / 2;
-  sun.position.set(PC.x + PR * 0.7, PR * 1.3, PC.z + PR * 0.9);
+  // 主光改从西南（幕墙一侧）斜照：投影朝东北落，从默认的东南轴测视角正好能看到桌椅、隔墙的影子
+  sun.position.set(PC.x - PR * 0.85, PR * 1.05, PC.z + PR * 0.55);
   sun.target.position.copy(PC);
   Object.assign(sun.shadow.camera, { left: -PR, right: PR, top: PR, bottom: -PR, near: 1.0, far: PR * 3.2 });
   sun.shadow.camera.updateProjectionMatrix();
-  fill.position.set(C.x - R, R * 0.8, C.z - R * 0.6);
+  fill.position.set(C.x + R, R * 0.8, C.z - R * 0.4);
   rim.position.set(C.x - R * 0.8, R * 0.5, C.z - R * 0.9);
   controls.maxDistance = 650;
   // 城市地面：在塔楼底部，带一圈很淡的接触阴影
@@ -438,7 +439,7 @@ async function load() {
     const n = mergeStatic(root);
     renderer.shadowMap.needsUpdate = true;          // 合并完成后算一次阴影
     console.info('合并后网格数', n);
-    goView('axo', true);
+    goView(VIEWS[Q.get('view')] ? Q.get('view') : 'axo', true);
     status.hidden = true;
   } catch (err) {
     status.textContent = '模型没有载入成功（' + err.message + '），请刷新页面重试';
@@ -450,14 +451,6 @@ document.getElementById('v-axo').onclick = () => goView('axo');
 document.getElementById('v-top').onclick = () => goView('top');
 document.getElementById('v-eye').onclick = () => goView('eye');
 document.getElementById('v-tower').onclick = () => goView('tower');
-const lampBtn = document.getElementById('t-lamp');
-lampBtn.onclick = () => {
-  const on = lampBtn.getAttribute('aria-pressed') !== 'true';
-  lampBtn.setAttribute('aria-pressed', String(on));
-  lampLights.visible = on;
-  LAMP.color.set(on ? '#fff0da' : '#d8d6d2');
-  redraw();
-};
 const spinBtn = document.getElementById('t-spin');
 spinBtn.onclick = () => {
   controls.autoRotate = !controls.autoRotate;
