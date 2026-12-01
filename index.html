@@ -120,6 +120,20 @@
   }
   .t-foot button:hover { background: rgba(28, 37, 48, 0.05); }
 
+  .side { align-self: flex-start; display: grid; gap: 8px; width: min(340px, 100%); }
+  .side .card { align-self: stretch; max-width: none; }
+  .help { padding: 10px 14px; gap: 0; }
+  .h-now { display: flex; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+  .h-now::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--pick); }
+  .help summary { margin-top: 6px; font-size: 12px; color: var(--muted); cursor: pointer; list-style: none; width: max-content; }
+  .help summary::-webkit-details-marker { display: none; }
+  .help summary::after { content: " ▾"; }
+  .help details[open] summary::after { content: " ▴"; }
+  .h-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 8px 0 2px; font-size: 12px; line-height: 1.5; }
+  .h-list dt { color: var(--muted); }
+  .h-list dd { margin: 0; }
+  .bar button:disabled { opacity: 0.35; cursor: default; background: transparent; }
+  .t-thumb { flex: none; width: 44px; height: 44px; border-radius: 4px; background: #f1f3f5; object-fit: contain; }
   .bubble-wrap { pointer-events: none; padding-bottom: 24px; }
   .bubble {
     pointer-events: auto; width: 236px; padding: 10px 12px 9px; position: relative;
@@ -159,6 +173,7 @@
 <div id="status">正在载入模型</div>
 
 <div class="ui">
+  <div class="side">
   <section class="card" aria-label="项目信息">
     <div class="eyebrow">中海中心 · 18F</div>
     <h1>意符文化办公室</h1>
@@ -169,6 +184,20 @@
     </dl>
     <div class="src">依据《意符文化-施工图-202600926》及平面布置图建模，办公室净高 3.0 m，柱 900×900。塔楼按楼板轮廓简化，层高 4.2 m、共 40 层为示意值</div>
   </section>
+  <section class="card help" aria-label="操作说明">
+    <div class="h-now" id="help-now">拖动旋转视角 · 点工位或家具可选中编辑</div>
+    <details id="help-more"><summary>全部操作</summary>
+      <dl class="h-list">
+        <dt>浏览</dt><dd>左键拖动旋转 · 滚轮缩放 · 右键拖动平移；触屏单指旋转、双指缩放平移</dd>
+        <dt>选中</dt><dd>点工位或家具，变橙色并在上方弹出信息，可直接编辑；点空白或 Esc 取消</dd>
+        <dt>摆放</dt><dd>选中后按住拖动；自动吸附网格和旁边物品的边线、中线（橙线提示），按住 Alt 自由放置</dd>
+        <dt>旋转</dt><dd>R 顺时针 15° · Shift+R 逆时针 · 气泡里可转 90°</dd>
+        <dt>收纳</dt><dd>点「收纳」、按 Delete，或拖到右侧收纳栏；从收纳栏按住拖回场景</dd>
+        <dt>撤回</dt><dd>⌘/Ctrl+Z 撤回 · ⌘/Ctrl+Shift+Z 重做，工具条上也有按钮</dd>
+      </dl>
+    </details>
+  </section>
+  </div>
 
   <div class="bottom">
     <div class="bar" role="toolbar" aria-label="视角与显示">
@@ -179,10 +208,10 @@
       <span class="sep" aria-hidden="true"></span>
       <button id="t-spin" type="button" aria-pressed="false">自动旋转</button>
       <button id="t-tags" type="button" aria-pressed="true">区域标签</button>
-    </div>
-    <div class="hint">
-      <span class="desk">左键拖动旋转 · 滚轮缩放 · 右键拖动平移 · 点选工位和家具，选中后按住拖动摆放</span>
-      <span class="touch">单指旋转 · 双指缩放和平移 · 点选家具，选中后拖动摆放</span>
+      <button id="t-grid" type="button" aria-pressed="true">网格</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="t-undo" type="button" disabled title="撤回（⌘/Ctrl+Z）">撤回</button>
+      <button id="t-redo" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）">重做</button>
     </div>
   </div>
 </div>
@@ -488,6 +517,7 @@ const VIEWS = {
 function setMode(m) {   // office：只看本层，下部楼层融进雾里；tower：显示整栋，上部楼层半透明
   mode = m;
   if (m === 'tower') select(null);
+  if (gridMesh) gridMesh.visible = gridOn && m === 'office';
   for (const o of upper) o.visible = m === 'tower';
   labels.domElement.classList.toggle('mode-tower', m === 'tower');
   redraw();
@@ -520,6 +550,7 @@ async function load() {
     frame(root);
     addTags(root);
     addLampGlow();
+    addGrid(root);
     setupEditor(root);
     const n = mergeStatic(root);
     renderer.shadowMap.needsUpdate = true;          // 合并完成后算一次阴影
@@ -533,13 +564,13 @@ async function load() {
 
 // ================= 布局编辑：点选（橙色反馈）→ 上空气泡（信息可编辑）；选中后按住拖动移动、R 键/按钮旋转；收纳栏收起与拖回摆放 =================
 // 摆放和工位信息存在本机浏览器（localStorage），可「导出布局」成 JSON 发给别人再「导入」
-const MOVABLE = /^(Desk_|Chair_|Table_|Counter_)/;          // 工位（桌+椅成组）、会议桌椅、电视、货架
+const MOVABLE = /^(Desk_|Chair_|Table_|Counter_|Booth_)/;   // 工位（桌+椅成组）、会议桌椅、电视、货架、静音房（舱体+沙发+小桌成组）
 const PICK = new THREE.Color('#ff7a1a');
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const LAYOUT_KEY = 'yifu-office-layout-v1';
 const NAMES = {
   Table_A: '会议室长桌', Table_B: '小会议室长桌', Table_C: '洽谈区长桌', Table_pod: '电话亭小桌',
-  Table_tvA: '会议室电视', Table_tvB: 'TV 角电视', Table_tvC: '洽谈区电视', Counter_entry_shelf: '收件货架',
+  Table_tvA: '会议室电视', Table_tvB: 'TV 角电视', Table_tvC: '洽谈区电视', Counter_entry_shelf: '收件货架', Booth_pod: '静音房',
 };
 const STATUS = ['空闲', '在岗', '外出', '预留'];
 const items = new Map();
@@ -550,6 +581,179 @@ let selected = null, hovered = null, drag = null, placing = null, down = null;
 const cv = renderer.domElement;
 const trayEl = document.getElementById('tray');
 const trayList = document.getElementById('tray-list');
+
+// ---------- 撤回 / 重做：每次改摆放前记一份快照（只管位置/角度/收纳，文字信息走输入框自带的撤回） ----------
+const undoStack = [], redoStack = [];
+const snap = () => JSON.stringify(layout.pos);
+const undoBtn = document.getElementById('t-undo'), redoBtn = document.getElementById('t-redo');
+function updateHistBtns() { undoBtn.disabled = !undoStack.length; redoBtn.disabled = !redoStack.length; }
+function pushHistory(before) {         // 在改动之前（或改完后带着改动前的快照）调用
+  undoStack.push(before);
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+  updateHistBtns();
+}
+function restoreLayout(json) {
+  const keep = selected?.name;
+  select(null);
+  if (hovered) { tint(hovered.obj, 0); hovered = null; }
+  layout.pos = JSON.parse(json);
+  saveLayout(); applyLayout();
+  const it = keep && items.get(keep);
+  if (it && !it.stored) select(it);
+}
+function undo() { if (drag || placing || !undoStack.length) return; redoStack.push(snap()); restoreLayout(undoStack.pop()); updateHistBtns(); }
+function redo() { if (drag || placing || !redoStack.length) return; undoStack.push(snap()); restoreLayout(redoStack.pop()); updateHistBtns(); }
+undoBtn.onclick = undo;
+redoBtn.onclick = redo;
+addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (k === 'y') { e.preventDefault(); redo(); }
+});
+
+// ---------- 吸附：优先对齐附近物品的边线/中线（橙色参考线），没有就吸到 10cm 网格；按住 Alt 自由放置 ----------
+const SNAP_GRID = 0.1, SNAP_TH = 0.12;
+let gridOn = true, gridMesh = null;
+function relBox(it) {                    // 物体占地范围相对它原点的偏移（含旋转）
+  const b = new THREE.Box3().setFromObject(it.obj), p = it.obj.position;
+  return { x0: b.min.x - p.x, x1: b.max.x - p.x, z0: b.min.z - p.z, z1: b.max.z - p.z };
+}
+function boxesExcept(it) {
+  const out = [];
+  for (const o of items.values()) {
+    if (o === it || o.stored) continue;
+    const b = new THREE.Box3().setFromObject(o.obj);
+    out.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, cx: (b.min.x + b.max.x) / 2, cz: (b.min.z + b.max.z) / 2 });
+  }
+  return out;
+}
+function snapPos(st, px, pz, free) {
+  const r = st.rel, res = { x: px, z: pz, gx: null, gz: null };
+  if (free) return res;
+  const mx = [r.x0, (r.x0 + r.x1) / 2, r.x1].map(v => v + px), mz = [r.z0, (r.z0 + r.z1) / 2, r.z1].map(v => v + pz);
+  let bx = null, bz = null;
+  for (const o of st.others) {
+    if (Math.hypot(o.cx - mx[1], o.cz - mz[1]) > 9) continue;          // 只和附近的物品对齐
+    for (const t of [o.x0, o.cx, o.x1]) for (const m of mx) {
+      const d = t - m;
+      if (Math.abs(d) < SNAP_TH && (!bx || Math.abs(d) < Math.abs(bx.d))) bx = { d, t, o };
+    }
+    for (const t of [o.z0, o.cz, o.z1]) for (const m of mz) {
+      const d = t - m;
+      if (Math.abs(d) < SNAP_TH && (!bz || Math.abs(d) < Math.abs(bz.d))) bz = { d, t, o };
+    }
+  }
+  res.x = bx ? px + bx.d : gridOn ? Math.round(px / SNAP_GRID) * SNAP_GRID : px;
+  res.z = bz ? pz + bz.d : gridOn ? Math.round(pz / SNAP_GRID) * SNAP_GRID : pz;
+  res.gx = bx; res.gz = bz;
+  return res;
+}
+const guideMat = new THREE.MeshBasicMaterial({ color: '#ff7a1a', depthTest: false, transparent: true, opacity: 0.9, toneMapped: false, fog: false });
+const guideGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const guideX = new THREE.Mesh(guideGeo, guideMat), guideZ = new THREE.Mesh(guideGeo, guideMat);
+for (const g of [guideX, guideZ]) { g.renderOrder = 20; g.visible = false; scene.add(g); }
+function showGuides(st, s) {
+  const r = st.rel, my = { x0: s.x + r.x0, x1: s.x + r.x1, z0: s.z + r.z0, z1: s.z + r.z1 };
+  if (s.gx) {
+    const a = Math.min(my.z0, s.gx.o.z0) - 0.4, b = Math.max(my.z1, s.gx.o.z1) + 0.4;
+    guideX.position.set(s.gx.t, 0.03, (a + b) / 2); guideX.scale.set(0.035, 1, b - a);
+  }
+  if (s.gz) {
+    const a = Math.min(my.x0, s.gz.o.x0) - 0.4, b = Math.max(my.x1, s.gz.o.x1) + 0.4;
+    guideZ.position.set((a + b) / 2, 0.03, s.gz.t); guideZ.scale.set(b - a, 1, 0.035);
+  }
+  guideX.visible = !!s.gx; guideZ.visible = !!s.gz;
+}
+function hideGuides() { guideX.visible = guideZ.visible = false; }
+
+// ---------- 地面网格：只铺在本公司地面上，1m 主线 + 0.5m 辅线 ----------
+function addGrid(root) {
+  const floor = root.getObjectByName('Floor');
+  if (!floor || !floor.isMesh) return;
+  floor.updateMatrixWorld(true);
+  const g = floor.geometry.clone().applyMatrix4(floor.matrixWorld);
+  const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[2 * i] = pos.getX(i); uv[2 * i + 1] = pos.getZ(i); }   // 1 个贴图周期 = 1m
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const cvs = document.createElement('canvas');
+  cvs.width = cvs.height = 256;
+  const c = cvs.getContext('2d');
+  c.fillStyle = 'rgba(28,37,48,0.30)'; c.fillRect(0, 0, 256, 2); c.fillRect(0, 0, 2, 256);
+  c.fillStyle = 'rgba(28,37,48,0.13)'; c.fillRect(0, 127, 256, 2); c.fillRect(127, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.colorSpace = THREE.SRGBColorSpace;
+  gridMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+  gridMesh.position.y = 0.003;
+  gridMesh.renderOrder = 3;
+  scene.add(gridMesh);
+}
+const gridBtn = document.getElementById('t-grid');
+gridBtn.onclick = () => {
+  gridOn = !gridOn;
+  gridBtn.setAttribute('aria-pressed', String(gridOn));
+  if (gridMesh) gridMesh.visible = gridOn && mode === 'office';
+  redraw();
+};
+
+// ---------- 收纳栏小图标：把物体单独渲染成 64px 缩略图（另开一个小渲染器，按物体缓存） ----------
+let thumbR = null;
+const thumbScene = new THREE.Scene();
+thumbScene.add(new THREE.HemisphereLight('#ffffff', '#b8c0c8', 1.6));
+const thumbSun = new THREE.DirectionalLight('#fff4e6', 2.2);
+thumbSun.position.set(2, 4, 3);
+thumbScene.add(thumbSun);
+const thumbCam = new THREE.PerspectiveCamera(28, 1, 0.01, 200);
+function thumbOf(it) {
+  if (it.thumb !== undefined) return it.thumb;
+  try {
+    if (!thumbR) {
+      thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      thumbR.setPixelRatio(2); thumbR.setSize(64, 64);
+      thumbR.toneMapping = THREE.AgXToneMapping;
+      thumbR.toneMappingExposure = 0.72;     // 白模偏亮，缩略图压暗一点才看得清轮廓
+    }
+    const g = new THREE.Group();
+    it.obj.updateMatrixWorld(true);
+    const inv = it.obj.matrixWorld.clone().invert();
+    it.obj.traverse(m => {
+      if (!m.isMesh) return;
+      const k = new THREE.Mesh(m.geometry, m.userData.baseMat || m.material);
+      k.matrixAutoUpdate = false;
+      k.matrix.multiplyMatrices(inv, m.matrixWorld);
+      g.add(k);
+    });
+    thumbScene.add(g);
+    g.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3());
+    const d = b.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(thumbCam.fov / 2));
+    thumbCam.position.copy(c).add(new THREE.Vector3(0.75, 0.85, 1).normalize().multiplyScalar(d));
+    thumbCam.near = d / 100; thumbCam.far = d * 4;
+    thumbCam.updateProjectionMatrix();
+    thumbCam.lookAt(c);
+    thumbR.render(thumbScene, thumbCam);
+    it.thumb = thumbR.domElement.toDataURL('image/png');
+    thumbScene.remove(g);
+  } catch { it.thumb = ''; }
+  return it.thumb;
+}
+
+// ---------- 渐进式操作说明：侧边一行跟着当前状态变，完整列表折叠在下面 ----------
+const helpNow = document.getElementById('help-now');
+const touchOnly = matchMedia('(hover: none)').matches;
+function updateHelp() {
+  helpNow.textContent =
+    placing ? '松开放下 · 橙线表示已对齐 · R 旋转 · 拖回收纳栏取消'
+    : drag ? '松开放下 · 橙线表示已对齐 · 按住 Alt 自由放置 · R 旋转'
+    : selected ? (touchOnly ? '按住它拖动摆放 · 气泡里可旋转、收纳' : '按住它拖动摆放 · R 旋转 · Delete 收纳 · ⌘/Ctrl+Z 撤回')
+    : (touchOnly ? '单指旋转视角 · 点工位或家具可选中编辑' : '拖动旋转视角 · 点工位或家具可选中编辑');
+}
 
 function loadLayout() {
   try {
@@ -672,6 +876,7 @@ function select(it) {
   bubble.visible = !!it;
   if (hovered && hovered !== selected) tint(hovered.obj, 1);
   cv.style.cursor = '';
+  updateHelp();
   redraw();
 }
 function openBubble(it) {
@@ -708,13 +913,17 @@ function openBubble(it) {
   });
 }
 function rotateItem(it, deg) {
+  if (!placing && !drag) pushHistory(snap());
   it.obj.rotateOnWorldAxis(Y_AXIS, THREE.MathUtils.degToRad(deg));
+  const st = drag || placing;
+  if (st) st.rel = relBox(it);           // 拖动中转了角度：占地范围重算，吸附才准
   if (!placing) saveItem(it);
   shadowsDirty(); redraw();
 }
-function store(it) {
+function store(it, record = true) {
+  if (record) pushHistory(snap());
   if (selected === it) select(null);
-  if (hovered === it) hovered = null;
+  if (hovered === it) { tint(it.obj, 0); hovered = null; }
   it.stored = true;
   it.obj.visible = false;
   saveItem(it); refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
@@ -732,7 +941,8 @@ function renderTray() {
   for (const it of st) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 't-item'; b.title = '按住拖到场景里摆放';
-    b.innerHTML = `<i class="t-ico t-${it.kind}"></i><span></span>`;
+    const th = thumbOf(it);
+    b.innerHTML = th ? `<img class="t-thumb" alt="" src="${th}"><span></span>` : `<i class="t-ico t-${it.kind}"></i><span></span>`;
     b.querySelector('span').textContent = displayName(it);
     b.addEventListener('pointerdown', e => startPlacing(it, e));
     trayList.append(b);
@@ -742,7 +952,8 @@ function startPlacing(it, e) {
   if (e.button !== 0) return;
   e.preventDefault();
   if (mode !== 'office') goView('axo');
-  placing = { it };
+  placing = { it, before: snap(), rel: relBox(it), others: boxesExcept(it) };
+  updateHelp();
   addEventListener('pointermove', placeMove);
   addEventListener('pointerup', placeEnd);
   addEventListener('pointercancel', placeEnd);
@@ -752,10 +963,12 @@ function placeMove(e) {
   const p = overTray(e) ? null : floorPoint(e);
   it.obj.visible = !!p;
   if (p) {
-    it.obj.position.x = p.x; it.obj.position.z = p.z;
+    const s = snapPos(placing, p.x, p.z, e.altKey);
+    it.obj.position.x = s.x; it.obj.position.z = s.z;
+    showGuides(placing, s);
     if (selected !== it) select(it);
     placeBubble();
-  }
+  } else hideGuides();
   trayEl.classList.toggle('hot', !p);
   shadowsDirty(); redraw();
 }
@@ -763,8 +976,9 @@ function placeEnd(e) {
   removeEventListener('pointermove', placeMove);
   removeEventListener('pointerup', placeEnd);
   removeEventListener('pointercancel', placeEnd);
-  const it = placing.it;
+  const it = placing.it, before = placing.before;
   placing = null;
+  hideGuides();
   trayEl.classList.remove('hot');
   if (e.type === 'pointercancel' || overTray(e) || !it.obj.visible) {   // 没放进场景：留在收纳栏
     it.obj.visible = false;
@@ -772,8 +986,10 @@ function placeEnd(e) {
   } else {
     it.stored = false;
     saveItem(it); refreshPickables(); renderTray(); updateCounts();
+    pushHistory(before);
     select(it);
   }
+  updateHelp();
   shadowsDirty(); redraw();
 }
 
@@ -785,7 +1001,9 @@ cv.addEventListener('pointerdown', e => {
   if (it && it === selected) {
     const p = floorPoint(e);
     if (!p) return;
-    drag = { it, off: new THREE.Vector3(it.obj.position.x - p.x, 0, it.obj.position.z - p.z), moved: false };
+    drag = { it, off: new THREE.Vector3(it.obj.position.x - p.x, 0, it.obj.position.z - p.z), moved: false,
+             before: snap(), rel: relBox(it), others: boxesExcept(it) };
+    updateHelp();
     controls.enabled = false;            // 本次按下不转镜头
     cv.setPointerCapture(e.pointerId);
   }
@@ -795,8 +1013,10 @@ cv.addEventListener('pointermove', e => {
     const p = floorPoint(e);
     if (!p) return;
     drag.moved = true;
-    drag.it.obj.position.x = p.x + drag.off.x;
-    drag.it.obj.position.z = p.z + drag.off.z;
+    const s = snapPos(drag, p.x + drag.off.x, p.z + drag.off.z, e.altKey);
+    drag.it.obj.position.x = s.x;
+    drag.it.obj.position.z = s.z;
+    showGuides(drag, s);
     trayEl.classList.toggle('hot', overTray(e));
     shadowsDirty(); redraw();
     return;
@@ -804,12 +1024,15 @@ cv.addEventListener('pointermove', e => {
   if (e.buttons === 0 && e.pointerType === 'mouse') hoverAt(e);
 });
 function endDrag(e) {
-  const it = drag.it, moved = drag.moved;
+  const it = drag.it, moved = drag.moved, before = drag.before;
   drag = null;
   controls.enabled = true;
+  hideGuides();
   trayEl.classList.remove('hot');
-  if (moved && overTray(e)) store(it);
+  if (moved && overTray(e)) store(it, false);
   else if (moved) saveItem(it);
+  if (moved && before !== snap()) pushHistory(before);   // 吸附回原位等于没动，不记
+  updateHelp();
   shadowsDirty(); redraw();
 }
 cv.addEventListener('pointerup', e => {
@@ -833,7 +1056,7 @@ function hoverAt(e) {
   cv.style.cursor = !it ? '' : it === selected ? 'move' : 'pointer';
 }
 addEventListener('keydown', e => {
-  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
   const it = placing?.it || drag?.it || selected;
   if (!it) return;
   if (e.key === 'r' || e.key === 'R') { rotateItem(it, e.shiftKey ? 15 : -15); e.preventDefault(); }
@@ -861,12 +1084,14 @@ fileIn.onchange = async () => {
   if (!f) return;
   try {
     const v = JSON.parse(await f.text());
+    pushHistory(snap());
     layout = { pos: v.pos || {}, info: v.info || {} };
     saveLayout(); select(null); applyLayout();
   } catch { alert('这个文件不是有效的布局文件'); }
 };
 document.getElementById('lay-reset').onclick = () => {
   if (!confirm('把所有物品恢复到默认位置？（工位信息会保留）')) return;
+  pushHistory(snap());
   layout.pos = {};
   saveLayout(); select(null); applyLayout();
 };
