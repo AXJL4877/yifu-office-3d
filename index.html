@@ -87,6 +87,72 @@
   }
   @media (hover: hover) { .hint .touch { display: none; } }
   @media (hover: none) { .hint .desk { display: none; } }
+
+  /* ---------- 布局编辑：收纳栏、选中气泡（强调色：选中橙） ---------- */
+  :root { --pick: #ff7a1a; }
+  .tray {
+    position: fixed; z-index: 5; right: max(16px, env(safe-area-inset-right, 0px)); top: calc(16px + env(safe-area-inset-top, 0px));
+    width: 228px; display: grid; gap: 8px; padding: 10px;
+    background: var(--paper); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 6px; transition: background .15s, box-shadow .15s;
+  }
+  .tray.hot { background: rgba(255, 241, 230, 0.95); box-shadow: 0 0 0 2px var(--pick); }
+  .t-head { display: flex; align-items: center; gap: 8px; }
+  .t-head b { font-size: 14px; }
+  .t-n { font: 500 11px/1 var(--font-data); color: #fff; background: var(--ink); border-radius: 8px; padding: 3px 6px; }
+  .t-head button { margin-left: auto; border: 0; background: none; color: var(--muted); font: 12px var(--font-text); cursor: pointer; padding: 4px; }
+  .tray.folded .t-list, .tray.folded .t-foot { display: none; }
+  .t-list { display: grid; gap: 4px; max-height: 42vh; overflow: auto; }
+  .t-empty { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .t-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; text-align: left;
+    font: 13px/1.3 var(--font-text); color: var(--ink); background: #fff;
+    border: 1px solid var(--line); border-radius: 4px; cursor: grab; touch-action: none; user-select: none;
+  }
+  .t-item:hover { border-color: var(--pick); }
+  .t-item:active { cursor: grabbing; }
+  .t-ico { flex: none; width: 10px; height: 10px; border-radius: 2px; background: #9aa3ad; }
+  .t-ico.t-desk { background: var(--pick); }
+  .t-foot { display: flex; gap: 4px; }
+  .t-foot button {
+    flex: 1; font: 12px var(--font-text); color: var(--ink); background: #fff;
+    border: 1px solid var(--line); border-radius: 4px; padding: 6px 2px; cursor: pointer;
+  }
+  .t-foot button:hover { background: rgba(28, 37, 48, 0.05); }
+
+  .bubble-wrap { pointer-events: none; padding-bottom: 24px; }
+  .bubble {
+    pointer-events: auto; width: 236px; padding: 10px 12px 9px; position: relative;
+    font: 13px/1.4 var(--font-text); color: var(--ink); background: #fff;
+    border: 1px solid rgba(28, 37, 48, 0.14); border-top: 3px solid var(--pick); border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(28, 37, 48, 0.18);
+  }
+  .bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; background: #fff;
+    border-right: 1px solid rgba(28, 37, 48, 0.14); border-bottom: 1px solid rgba(28, 37, 48, 0.14);
+    transform: translateX(-50%) rotate(45deg);
+  }
+  .b-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .b-head b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  .b-body { display: grid; gap: 6px; }
+  .b-body label { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .b-body input, .b-body select {
+    min-width: 0; font: 13px var(--font-text); color: var(--ink); background: #f7f8fa;
+    border: 1px solid var(--line); border-radius: 4px; padding: 5px 7px;
+  }
+  .b-body input:focus, .b-body select:focus { outline: 2px solid var(--pick); outline-offset: -1px; background: #fff; }
+  .b-acts { display: flex; gap: 4px; margin-top: 10px; }
+  .b-acts button {
+    flex: 1; font: 500 12px var(--font-text); color: var(--ink); background: #fff; white-space: nowrap;
+    border: 1px solid var(--line); border-radius: 4px; padding: 6px 2px; cursor: pointer;
+  }
+  .b-acts button:hover { border-color: var(--pick); }
+  .b-acts button[data-a="store"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .b-tip { margin-top: 7px; font-size: 11px; color: var(--muted); }
+  @media (max-width: 520px) {
+    .tray { top: auto; bottom: calc(118px + env(safe-area-inset-bottom, 0px)); width: 190px; }
+  }
 </style>
 
 <div id="stage"></div>
@@ -98,8 +164,8 @@
     <h1>意符文化办公室</h1>
     <dl class="facts">
       <div><dt>使用面积</dt><dd>273.8<small>m²</small></dd></div>
-      <div><dt>工位</dt><dd>46</dd></div>
-      <div><dt>会议座位</dt><dd>24</dd></div>
+      <div><dt>工位</dt><dd id="n-desk">46</dd></div>
+      <div><dt>会议座位</dt><dd id="n-seat">24</dd></div>
     </dl>
     <div class="src">依据《意符文化-施工图-202600926》及平面布置图建模，办公室净高 3.0 m，柱 900×900。塔楼按楼板轮廓简化，层高 4.2 m、共 40 层为示意值</div>
   </section>
@@ -115,11 +181,22 @@
       <button id="t-tags" type="button" aria-pressed="true">区域标签</button>
     </div>
     <div class="hint">
-      <span class="desk">左键拖动旋转 · 滚轮缩放 · 右键拖动平移</span>
-      <span class="touch">单指旋转 · 双指缩放和平移</span>
+      <span class="desk">左键拖动旋转 · 滚轮缩放 · 右键拖动平移 · 点选工位和家具，选中后按住拖动摆放</span>
+      <span class="touch">单指旋转 · 双指缩放和平移 · 点选家具，选中后拖动摆放</span>
     </div>
   </div>
 </div>
+
+<aside id="tray" class="tray" aria-label="收纳栏">
+  <div class="t-head"><b>收纳栏</b><span id="tray-n" class="t-n">0</span><button id="tray-fold" type="button" aria-expanded="true">收起</button></div>
+  <div id="tray-list" class="t-list"></div>
+  <div class="t-foot">
+    <button id="lay-export" type="button">导出布局</button>
+    <button id="lay-import" type="button">导入</button>
+    <button id="lay-reset" type="button">恢复默认</button>
+  </div>
+  <input id="lay-file" type="file" accept=".json,application/json" hidden>
+</aside>
 
 <script type="importmap">
 { "imports": {
@@ -304,7 +381,7 @@ function addLampGlow() {
 function mergeStatic(root) {
   root.updateMatrixWorld(true);
   const lampSet = new Set(lamps), upperSet = new Set(upper), meshes = [], groups = new Map();
-  root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  root.traverse(o => { if (o.isMesh && !inMovable(o)) meshes.push(o); });   // 可动物体不合并，单独选中/移动
   for (const o of meshes) {
     const tag = lampSet.has(o) ? 'lamp' : upperSet.has(o) ? 'upper' : 'static';
     const key = [tag, o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder].join('|');
@@ -322,6 +399,7 @@ function mergeStatic(root) {
     m.castShadow = e.cast; m.receiveShadow = e.recv; m.renderOrder = e.order;
     if (e.tag === 'lamp') lamps.push(m);
     if (e.tag === 'upper') { m.visible = false; upper.push(m); }
+    if (e.tag === 'static' && e.mat !== GLASS) occluders.push(m);   // 点选时挡住后面物体（玻璃不挡）
     scene.add(m);
   }
   return groups.size;
@@ -409,6 +487,7 @@ const VIEWS = {
 
 function setMode(m) {   // office：只看本层，下部楼层融进雾里；tower：显示整栋，上部楼层半透明
   mode = m;
+  if (m === 'tower') select(null);
   for (const o of upper) o.visible = m === 'tower';
   labels.domElement.classList.toggle('mode-tower', m === 'tower');
   redraw();
@@ -441,6 +520,7 @@ async function load() {
     frame(root);
     addTags(root);
     addLampGlow();
+    setupEditor(root);
     const n = mergeStatic(root);
     renderer.shadowMap.needsUpdate = true;          // 合并完成后算一次阴影
     console.info('合并后网格数', n);
@@ -450,6 +530,346 @@ async function load() {
     status.textContent = '模型没有载入成功（' + err.message + '），请刷新页面重试';
   }
 }
+
+// ================= 布局编辑：点选（橙色反馈）→ 上空气泡（信息可编辑）；选中后按住拖动移动、R 键/按钮旋转；收纳栏收起与拖回摆放 =================
+// 摆放和工位信息存在本机浏览器（localStorage），可「导出布局」成 JSON 发给别人再「导入」
+const MOVABLE = /^(Desk_|Chair_|Table_|Counter_)/;          // 工位（桌+椅成组）、会议桌椅、电视、货架
+const PICK = new THREE.Color('#ff7a1a');
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const LAYOUT_KEY = 'yifu-office-layout-v1';
+const NAMES = {
+  Table_A: '会议室长桌', Table_B: '小会议室长桌', Table_C: '洽谈区长桌', Table_pod: '电话亭小桌',
+  Table_tvA: '会议室电视', Table_tvB: 'TV 角电视', Table_tvC: '洽谈区电视', Counter_entry_shelf: '收件货架',
+};
+const STATUS = ['空闲', '在岗', '外出', '预留'];
+const items = new Map();
+let pickRoots = [];
+const occluders = [];
+let layout = loadLayout();
+let selected = null, hovered = null, drag = null, placing = null, down = null;
+const cv = renderer.domElement;
+const trayEl = document.getElementById('tray');
+const trayList = document.getElementById('tray-list');
+
+function loadLayout() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}');
+    return { pos: v.pos || {}, info: v.info || {} };
+  } catch { return { pos: {}, info: {} }; }
+}
+function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* 隐私模式 */ } }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yaw = q => 2 * Math.atan2(q.y, q.w);                   // 这些物体只绕竖轴转，直接从四元数取角度
+const shadowsDirty = () => { renderer.shadowMap.needsUpdate = true; };
+
+function describe(name) {
+  if (name.startsWith('Desk_')) return { kind: 'desk', title: '工位 ' + name.slice(5) };
+  if (name.startsWith('Chair_')) return { kind: 'chair', title: '椅子' };
+  return { kind: name.startsWith('Table_tv') ? 'tv' : 'item', title: NAMES[name] || '物品' };
+}
+function infoOf(it) {
+  const base = it.kind === 'desk' ? { no: it.name.slice(5), user: '', dept: '', status: '空闲', note: '' } : { title: it.title, note: '' };
+  return Object.assign(base, layout.info[it.name]);
+}
+function displayName(it) {
+  const i = infoOf(it);
+  return it.kind === 'desk' ? '工位 ' + i.no + (i.user ? ' · ' + i.user : '') : (i.title || it.title);
+}
+function inMovable(o) { for (; o; o = o.parent) if (o.userData.item) return true; return false; }
+
+function setupEditor(root) {
+  for (const obj of root.children) {
+    if (!MOVABLE.test(obj.name)) continue;
+    const it = { name: obj.name, obj, ...describe(obj.name), home: { p: obj.position.clone(), q: obj.quaternion.clone() }, stored: false };
+    obj.userData.item = it;
+    items.set(obj.name, it);
+  }
+  applyLayout();
+}
+function applyLayout() {
+  for (const it of items.values()) {
+    const s = layout.pos[it.name];
+    it.obj.position.copy(it.home.p);
+    it.obj.quaternion.copy(it.home.q);
+    if (s) {
+      it.obj.position.x = s.x; it.obj.position.z = s.z;
+      it.obj.quaternion.setFromAxisAngle(Y_AXIS, s.r);
+    }
+    it.stored = !!(s && s.s);
+    it.obj.visible = !it.stored;
+  }
+  refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
+}
+function saveItem(it) {
+  layout.pos[it.name] = { x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4), s: it.stored ? 1 : 0 };
+  saveLayout();
+}
+function refreshPickables() { pickRoots = [...items.values()].filter(i => !i.stored).map(i => i.obj); }
+function updateCounts() {
+  const vis = [...items.values()].filter(i => !i.stored);
+  document.getElementById('n-desk').textContent = vis.filter(i => i.kind === 'desk').length;
+  document.getElementById('n-seat').textContent = vis.filter(i => i.kind === 'chair').length;
+}
+
+// ---------- 高亮：悬停浅橙、选中橙色（每个网格克隆一份材质，取消时换回） ----------
+function tint(obj, level) {
+  obj.traverse(m => {
+    if (!m.isMesh) return;
+    const base = m.userData.baseMat || (m.userData.baseMat = m.material);
+    if (!level) { m.material = base; return; }
+    const key = level === 2 ? 'selMat' : 'hovMat';
+    if (!m.userData[key]) {
+      const c = base.clone();
+      if (c.color) c.color.lerp(PICK, level === 2 ? 0.8 : 0.35);
+      if (c.emissive) { c.emissive.copy(PICK); c.emissiveIntensity = level === 2 ? 0.35 : 0.1; }
+      m.userData[key] = c;
+    }
+    m.material = m.userData[key];
+  });
+}
+
+// ---------- 拾取 ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const FLOOR = new THREE.Plane(Y_AXIS, 0);
+function setRay(e) {
+  const r = cv.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+function pick(e) {                       // 第一个命中的是可动物体才算；被墙、顶板挡住的不算
+  setRay(e);
+  const hit = ray.intersectObjects([...pickRoots, ...occluders], true)[0];
+  if (!hit) return null;
+  for (let o = hit.object; o; o = o.parent) if (o.userData.item) return o.userData.item;
+  return null;
+}
+function floorPoint(e) { setRay(e); return ray.ray.intersectPlane(FLOOR, new THREE.Vector3()); }
+function overTray(e) {
+  const r = trayEl.getBoundingClientRect();
+  return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+}
+
+// ---------- 选中 + 气泡 ----------
+const bubbleWrap = document.createElement('div');          // 外层透明、不接收指针，底部留 24px：气泡不压住被选物体，方便直接按住拖
+bubbleWrap.className = 'bubble-wrap';
+const bubbleEl = document.createElement('div');
+bubbleEl.className = 'bubble';
+bubbleWrap.append(bubbleEl);
+const bubble = new CSS2DObject(bubbleWrap);
+bubble.center.set(0.5, 1);
+bubble.visible = false;
+scene.add(bubble);
+const bbox = new THREE.Box3(), bc = new THREE.Vector3();
+function placeBubble() {
+  bbox.setFromObject(selected.obj).getCenter(bc);
+  bubble.position.set(bc.x, bbox.max.y + 0.2, bc.z);
+}
+function select(it) {
+  if (selected === it) return;
+  if (selected) tint(selected.obj, 0);
+  selected = it;
+  if (it) { tint(it.obj, 2); openBubble(it); placeBubble(); }
+  bubble.visible = !!it;
+  if (hovered && hovered !== selected) tint(hovered.obj, 1);
+  cv.style.cursor = '';
+  redraw();
+}
+function openBubble(it) {
+  const i = infoOf(it);
+  const field = (k, label, ph = '') => `<label><span>${label}</span><input data-k="${k}" value="${esc(i[k] ?? '')}" placeholder="${ph}" maxlength="40"></label>`;
+  const body = it.kind === 'desk'
+    ? field('no', '编号') + field('user', '使用人', '未分配') + field('dept', '部门', '—')
+      + `<label><span>状态</span><select data-k="status">${STATUS.map(s => `<option${s === i.status ? ' selected' : ''}>${s}</option>`).join('')}</select></label>`
+      + field('note', '备注', '—')
+    : field('title', '名称') + field('note', '备注', '—');
+  bubbleEl.innerHTML = `
+    <div class="b-head"><b class="b-title"></b><button class="b-x" type="button" aria-label="关闭">×</button></div>
+    <div class="b-body">${body}</div>
+    <div class="b-acts">
+      <button type="button" data-a="15" title="逆时针转 15°">左转 15°</button>
+      <button type="button" data-a="-15" title="顺时针转 15°（R 键）">右转 15°</button>
+      <button type="button" data-a="-90" title="顺时针转 90°">转 90°</button>
+      <button type="button" data-a="store" title="收进右侧收纳栏">收纳</button>
+    </div>
+    <div class="b-tip">按住拖动可移动 · R 键旋转 · 拖到收纳栏可收起</div>`;
+  const title = bubbleEl.querySelector('.b-title');
+  title.textContent = displayName(it);
+  bubbleEl.querySelector('.b-x').onclick = () => select(null);
+  bubbleEl.querySelectorAll('[data-k]').forEach(el => {
+    el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      layout.info[it.name] = { ...(layout.info[it.name] || {}), [el.dataset.k]: el.value.trim() };
+      saveLayout();
+      title.textContent = displayName(it);
+      renderTray();
+    });
+  });
+  bubbleEl.querySelectorAll('[data-a]').forEach(b => {
+    b.onclick = () => (b.dataset.a === 'store' ? store(it) : rotateItem(it, +b.dataset.a));
+  });
+}
+function rotateItem(it, deg) {
+  it.obj.rotateOnWorldAxis(Y_AXIS, THREE.MathUtils.degToRad(deg));
+  if (!placing) saveItem(it);
+  shadowsDirty(); redraw();
+}
+function store(it) {
+  if (selected === it) select(null);
+  if (hovered === it) hovered = null;
+  it.stored = true;
+  it.obj.visible = false;
+  saveItem(it); refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
+}
+
+// ---------- 收纳栏：列出收起的物品，按住拖进场景摆放 ----------
+function renderTray() {
+  const st = [...items.values()].filter(i => i.stored);
+  document.getElementById('tray-n').textContent = st.length;
+  trayList.replaceChildren();
+  if (!st.length) {
+    trayList.innerHTML = '<p class="t-empty">选中物品后点「收纳」，或把选中的物品直接拖到这里。收起的物品可以再拖回场景摆放</p>';
+    return;
+  }
+  for (const it of st) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 't-item'; b.title = '按住拖到场景里摆放';
+    b.innerHTML = `<i class="t-ico t-${it.kind}"></i><span></span>`;
+    b.querySelector('span').textContent = displayName(it);
+    b.addEventListener('pointerdown', e => startPlacing(it, e));
+    trayList.append(b);
+  }
+}
+function startPlacing(it, e) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  if (mode !== 'office') goView('axo');
+  placing = { it };
+  addEventListener('pointermove', placeMove);
+  addEventListener('pointerup', placeEnd);
+  addEventListener('pointercancel', placeEnd);
+}
+function placeMove(e) {
+  const it = placing.it;
+  const p = overTray(e) ? null : floorPoint(e);
+  it.obj.visible = !!p;
+  if (p) {
+    it.obj.position.x = p.x; it.obj.position.z = p.z;
+    if (selected !== it) select(it);
+    placeBubble();
+  }
+  trayEl.classList.toggle('hot', !p);
+  shadowsDirty(); redraw();
+}
+function placeEnd(e) {
+  removeEventListener('pointermove', placeMove);
+  removeEventListener('pointerup', placeEnd);
+  removeEventListener('pointercancel', placeEnd);
+  const it = placing.it;
+  placing = null;
+  trayEl.classList.remove('hot');
+  if (e.type === 'pointercancel' || overTray(e) || !it.obj.visible) {   // 没放进场景：留在收纳栏
+    it.obj.visible = false;
+    if (selected === it) select(null);
+  } else {
+    it.stored = false;
+    saveItem(it); refreshPickables(); renderTray(); updateCounts();
+    select(it);
+  }
+  shadowsDirty(); redraw();
+}
+
+// ---------- 画布上的指针：点选 / 拖动已选中物体（捕获阶段先于 OrbitControls） ----------
+cv.addEventListener('pointerdown', e => {
+  if (mode !== 'office' || e.button !== 0 || placing) return;
+  const it = pick(e);
+  down = { x: e.clientX, y: e.clientY, it };
+  if (it && it === selected) {
+    const p = floorPoint(e);
+    if (!p) return;
+    drag = { it, off: new THREE.Vector3(it.obj.position.x - p.x, 0, it.obj.position.z - p.z), moved: false };
+    controls.enabled = false;            // 本次按下不转镜头
+    cv.setPointerCapture(e.pointerId);
+  }
+}, { capture: true });
+cv.addEventListener('pointermove', e => {
+  if (drag) {
+    const p = floorPoint(e);
+    if (!p) return;
+    drag.moved = true;
+    drag.it.obj.position.x = p.x + drag.off.x;
+    drag.it.obj.position.z = p.z + drag.off.z;
+    trayEl.classList.toggle('hot', overTray(e));
+    shadowsDirty(); redraw();
+    return;
+  }
+  if (e.buttons === 0 && e.pointerType === 'mouse') hoverAt(e);
+});
+function endDrag(e) {
+  const it = drag.it, moved = drag.moved;
+  drag = null;
+  controls.enabled = true;
+  trayEl.classList.remove('hot');
+  if (moved && overTray(e)) store(it);
+  else if (moved) saveItem(it);
+  shadowsDirty(); redraw();
+}
+cv.addEventListener('pointerup', e => {
+  if (drag) { endDrag(e); down = null; return; }
+  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) select(down.it);   // 点一下（没拖镜头）才算选
+  down = null;
+});
+cv.addEventListener('pointercancel', e => { if (drag) endDrag(e); down = null; });
+let lastHover = 0;
+function hoverAt(e) {
+  const t = performance.now();
+  if (t - lastHover < 40 || mode !== 'office') return;
+  lastHover = t;
+  const it = pick(e);
+  if (it !== hovered) {
+    if (hovered && hovered !== selected) tint(hovered.obj, 0);
+    hovered = it;
+    if (it && it !== selected) tint(it.obj, 1);
+    redraw();
+  }
+  cv.style.cursor = !it ? '' : it === selected ? 'move' : 'pointer';
+}
+addEventListener('keydown', e => {
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const it = placing?.it || drag?.it || selected;
+  if (!it) return;
+  if (e.key === 'r' || e.key === 'R') { rotateItem(it, e.shiftKey ? 15 : -15); e.preventDefault(); }
+  else if (e.key === 'Escape' && !placing && !drag) select(null);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && !placing && !drag) { store(it); e.preventDefault(); }
+});
+
+// ---------- 收纳栏按钮：收起/展开、导出、导入、恢复默认 ----------
+const foldBtn = document.getElementById('tray-fold');
+function setFold(f) { trayEl.classList.toggle('folded', f); foldBtn.textContent = f ? '展开' : '收起'; foldBtn.setAttribute('aria-expanded', String(!f)); }
+foldBtn.onclick = () => setFold(!trayEl.classList.contains('folded'));
+if (matchMedia('(max-width: 520px)').matches) setFold(true);
+document.getElementById('lay-export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(layout, null, 2)], { type: 'application/json' }));
+  a.download = '意符办公室布局.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+const fileIn = document.getElementById('lay-file');
+document.getElementById('lay-import').onclick = () => fileIn.click();
+fileIn.onchange = async () => {
+  const f = fileIn.files[0];
+  fileIn.value = '';
+  if (!f) return;
+  try {
+    const v = JSON.parse(await f.text());
+    layout = { pos: v.pos || {}, info: v.info || {} };
+    saveLayout(); select(null); applyLayout();
+  } catch { alert('这个文件不是有效的布局文件'); }
+};
+document.getElementById('lay-reset').onclick = () => {
+  if (!confirm('把所有物品恢复到默认位置？（工位信息会保留）')) return;
+  layout.pos = {};
+  saveLayout(); select(null); applyLayout();
+};
 
 // ---------- 交互 ----------
 document.getElementById('v-axo').onclick = () => goView('axo');
@@ -501,7 +921,9 @@ renderer.setAnimationLoop(now => {
     scene.fog.near = 5000; scene.fog.far = 6000;
   }
   renderer.render(scene, camera);
+  if (selected) placeBubble();
   labels.render(scene, camera);
+  if (selected) bubbleWrap.style.zIndex = '100000';   // CSS2D 按距离排层级，气泡始终压在区域标签上面
 });
 
 load();
