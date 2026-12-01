@@ -134,6 +134,17 @@
   .h-list dd { margin: 0; }
   .bar button:disabled { opacity: 0.35; cursor: default; background: transparent; }
   .t-thumb { flex: none; width: 44px; height: 44px; border-radius: 4px; background: #f1f3f5; object-fit: contain; }
+  .b-up { font: 500 13px var(--font-text); color: #fff; background: var(--pick); border: 0; border-radius: 4px; padding: 8px; cursor: pointer; }
+  .b-up:hover { filter: brightness(1.05); }
+  .b-row { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { flex: 1; font: 12px var(--font-text); color: var(--ink); background: #fff; border: 0; padding: 6px 2px; cursor: pointer; white-space: nowrap; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .b-wh { display: flex; align-items: center; gap: 6px; }
+  .b-wh i { font-style: normal; color: var(--muted); }
+  .b-wh input { width: 100%; min-width: 0; font: 13px var(--font-data); color: var(--ink); background: #f7f8fa; border: 1px solid var(--line); border-radius: 4px; padding: 5px 6px; }
+  .b-wh input:focus { outline: 2px solid var(--pick); outline-offset: -1px; background: #fff; }
   .bubble-wrap { pointer-events: none; padding-bottom: 24px; }
   .bubble {
     pointer-events: auto; width: 236px; padding: 10px 12px 9px; position: relative;
@@ -193,6 +204,7 @@
         <dt>摆放</dt><dd>选中后按住拖动，拖动时地面出现网格；自动吸附网格和旁边物品的边线、中线（橙线提示），按住 Alt 自由放置；工具条「网格」可关掉网格吸附</dd>
         <dt>旋转</dt><dd>R 顺时针 15° · Shift+R 逆时针 · 气泡里可转 90°</dd>
         <dt>收纳</dt><dd>点「收纳」、按 Delete，或拖到右侧收纳栏；从收纳栏按住拖回场景</dd>
+        <dt>画板</dt><dd>工具条「＋ 画板」后点任意墙面、柱子、玻璃、桌面或地面放置；上传图片，可选按图像尺寸或按画板尺寸；拖动可贴到别的面，拖四角调大小（Shift 锁定比例）；画板始终贴合在所在面的范围内，按住 Alt 可放开</dd>
         <dt>撤回</dt><dd>⌘/Ctrl+Z 撤回 · ⌘/Ctrl+Shift+Z 重做，工具条上也有按钮</dd>
       </dl>
     </details>
@@ -212,6 +224,8 @@
       <span class="sep" aria-hidden="true"></span>
       <button id="t-undo" type="button" disabled title="撤回（⌘/Ctrl+Z）">撤回</button>
       <button id="t-redo" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）">重做</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="t-board" type="button" aria-pressed="false" title="点任意面放一块画板，可上传图片">＋ 画板</button>
     </div>
   </div>
 </div>
@@ -225,6 +239,7 @@
     <button id="lay-reset" type="button">恢复默认</button>
   </div>
   <input id="lay-file" type="file" accept=".json,application/json" hidden>
+  <input id="board-file" type="file" accept="image/*" hidden>
 </aside>
 
 <script type="importmap">
@@ -428,7 +443,8 @@ function mergeStatic(root) {
     m.castShadow = e.cast; m.receiveShadow = e.recv; m.renderOrder = e.order;
     if (e.tag === 'lamp') lamps.push(m);
     if (e.tag === 'upper') { m.visible = false; upper.push(m); }
-    if (e.tag === 'static' && e.mat !== GLASS) occluders.push(m);   // 点选时挡住后面物体（玻璃不挡）
+    if (e.tag === 'static' && e.mat !== GLASS) occluders.push(m);
+    if (e.tag === 'static') surfaces.push(m);   // 画板可贴的面（含玻璃）   // 点选时挡住后面物体（玻璃不挡）
     scene.add(m);
   }
   return groups.size;
@@ -516,7 +532,7 @@ const VIEWS = {
 
 function setMode(m) {   // office：只看本层，下部楼层融进雾里；tower：显示整栋，上部楼层半透明
   mode = m;
-  if (m === 'tower') select(null);
+  if (m === 'tower') { select(null); if (boardTool) setBoardTool(false); }
   if (gridMesh) gridMesh.visible = false;
   for (const o of upper) o.visible = m === 'tower';
   labels.domElement.classList.toggle('mode-tower', m === 'tower');
@@ -584,7 +600,7 @@ const trayList = document.getElementById('tray-list');
 
 // ---------- 撤回 / 重做：每次改摆放前记一份快照（只管位置/角度/收纳，文字信息走输入框自带的撤回） ----------
 const undoStack = [], redoStack = [];
-const snap = () => JSON.stringify(layout.pos);
+const snap = () => JSON.stringify({ pos: layout.pos, boards: layout.boards || [] });
 const undoBtn = document.getElementById('t-undo'), redoBtn = document.getElementById('t-redo');
 function updateHistBtns() { undoBtn.disabled = !undoStack.length; redoBtn.disabled = !redoStack.length; }
 function pushHistory(before) {         // 在改动之前（或改完后带着改动前的快照）调用
@@ -597,10 +613,11 @@ function restoreLayout(json) {
   const keep = selected?.name;
   select(null);
   if (hovered) { tint(hovered.obj, 0); hovered = null; }
-  layout.pos = JSON.parse(json);
+  const o = JSON.parse(json);
+  layout.pos = o.pos; layout.boards = o.boards;
   saveLayout(); applyLayout();
-  const it = keep && items.get(keep);
-  if (it && !it.stored) select(it);
+  const it = keep && (items.get(keep) || boardItems.get(keep));
+  if (it && !it.stored && (it.kind !== 'board' || boardVisible(it))) select(it);
 }
 function undo() { if (drag || placing || !undoStack.length) return; redoStack.push(snap()); restoreLayout(undoStack.pop()); updateHistBtns(); }
 function redo() { if (drag || placing || !redoStack.length) return; undoStack.push(snap()); restoreLayout(redoStack.pop()); updateHistBtns(); }
@@ -725,7 +742,7 @@ function thumbOf(it) {
     it.obj.updateMatrixWorld(true);
     const inv = it.obj.matrixWorld.clone().invert();
     it.obj.traverse(m => {
-      if (!m.isMesh) return;
+      if (!m.isMesh || m.userData.board) return;
       const k = new THREE.Mesh(m.geometry, m.userData.baseMat || m.material);
       k.matrixAutoUpdate = false;
       k.matrix.multiplyMatrices(inv, m.matrixWorld);
@@ -746,12 +763,490 @@ function thumbOf(it) {
   return it.thumb;
 }
 
+// ================= 画板：贴在任意面上的无厚度图片板 =================
+// 放置：工具条「＋ 画板」→ 点任意面（墙、柱、玻璃、桌面、地面…），画板法线对齐该面，离面 2mm + 深度偏移，不会闪
+// 贴在可动家具上时挂到家具下面，跟着家具移动/旋转/收纳；拖动画板可滑到别的面上；四角手柄调大小
+// 图片存 IndexedDB（localStorage 放不下），画板参数存在布局里，可撤回、可随布局导出导入
+const surfaces = [];                       // 合并后的静态网格（含玻璃），画板可贴的面
+const boardItems = new Map();
+const boardGeo = new THREE.PlaneGeometry(1, 1);
+const boardEdge = new THREE.EdgesGeometry(boardGeo);
+const frameHov = new THREE.LineBasicMaterial({ color: '#ffb27a', depthTest: false, transparent: true, toneMapped: false });
+const frameSel = new THREE.LineBasicMaterial({ color: '#ff7a1a', depthTest: false, transparent: true, toneMapped: false });
+const BOARD_MIN = 0.05, BOARD_MAX = 20;
+const texCache = new Map();                // 图片 id → 原始 Texture（每块画板再 clone 一份，各自裁切）
+const placeholderTex = (() => {            // 空画板：浅底 + 虚线框 + 图片图标
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f5f7'; g.fillRect(0, 0, 256, 256);
+  g.setLineDash([10, 8]); g.lineWidth = 4; g.strokeStyle = '#ff9a52'; g.strokeRect(6, 6, 244, 244);
+  g.setLineDash([]); g.lineWidth = 6; g.strokeStyle = '#b4bcc6';
+  g.strokeRect(88, 92, 80, 64);
+  g.beginPath(); g.moveTo(94, 150); g.lineTo(118, 122); g.lineTo(134, 138); g.lineTo(146, 126); g.lineTo(162, 150); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const idb = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('yifu-office', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('img', mode), q = fn(t.objectStore('img'));
+      t.oncomplete = () => res(q.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)) };
+})();
+const memImg = new Map();                  // IndexedDB 不可用时（如隐私模式）退回内存
+
+function boardMat() {
+  return new THREE.MeshStandardMaterial({
+    map: placeholderTex, roughness: 0.9, metalness: 0, envMapIntensity: 0.3,
+    emissive: '#ffffff', emissiveIntensity: 0.18, emissiveMap: placeholderTex,   // 一点自发光，图片在白模灯光下不发灰
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+}
+function createBoard(r) {
+  const mesh = new THREE.Mesh(boardGeo, boardMat());
+  mesh.receiveShadow = true;
+  mesh.renderOrder = 4;
+  const frame = new THREE.LineSegments(boardEdge, frameSel);
+  frame.visible = false; frame.renderOrder = 25;
+  frame.raycast = () => {};                // 线框不参与拾取（three 的线拾取容差默认 1m）
+  mesh.add(frame);
+  const host = r.parent && items.get(r.parent);
+  (host ? host.obj : scene).add(mesh);
+  mesh.position.fromArray(r.p);
+  mesh.quaternion.fromArray(r.q);
+  mesh.scale.set(r.w, r.h, 1);
+  const b = { ...r, kind: 'board', name: 'board:' + r.id, obj: mesh, parent: host ? r.parent : null, title: r.title || '画板' };
+  mesh.userData.item = b; mesh.userData.board = true; mesh.userData.frame = frame;
+  boardItems.set(b.name, b);
+  if (b.img) loadBoardImage(b);
+  return b;
+}
+function boardRecord(b) {
+  const o = b.obj, f = v => +v.toFixed(5);
+  return { id: b.id, parent: b.parent, p: o.position.toArray().map(f), q: o.quaternion.toArray().map(f),
+    w: +b.w.toFixed(4), h: +b.h.toFixed(4), fit: b.fit, img: b.img, iw: b.iw, ih: b.ih, png: !!b.png, spin: b.spin || 0, title: b.title };
+}
+function saveBoards() { layout.boards = [...boardItems.values()].map(boardRecord); saveLayout(); }
+function rebuildBoards() {
+  for (const b of boardItems.values()) {
+    b.obj.removeFromParent();
+    if (b.obj.material.map && b.obj.material.map !== placeholderTex) b.obj.material.map.dispose();
+    b.obj.material.dispose();
+  }
+  boardItems.clear();
+  for (const r of layout.boards || []) createBoard(r);
+}
+function boardVisible(b) { for (let o = b.obj; o; o = o.parent) if (!o.visible) return false; return true; }
+
+async function loadBoardImage(b) {
+  let base = texCache.get(b.img);
+  if (!base) {
+    let url = memImg.get(b.img);
+    if (!url) { try { url = await idb.get(b.img); } catch { /* 读不到就留空画板 */ } }
+    if (!url) return;
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { return; }
+    base = new THREE.Texture(img);
+    base.colorSpace = THREE.SRGBColorSpace;
+    base.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    base.needsUpdate = true;
+    texCache.set(b.img, base);
+  }
+  if (!boardItems.has(b.name) || boardItems.get(b.name) !== b) return;   // 加载期间画板已被删除或重建
+  const t = base.clone();
+  t.needsUpdate = true;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  const m = b.obj.material;
+  if (m.map && m.map !== placeholderTex) m.map.dispose();
+  m.map = t; m.emissiveMap = t;
+  m.transparent = !!b.png;                 // PNG/WebP 可能带透明
+  m.needsUpdate = true;
+  fitTexture(b);
+  redraw();
+}
+function fitTexture(b) {                   // 按画板尺寸：图片铺满画板、居中裁切（不变形）；按图像尺寸：画板就是图片比例，整张显示
+  const t = b.obj.material.map;
+  if (!t || t === placeholderTex) return;
+  t.repeat.set(1, 1); t.offset.set(0, 0);
+  if (b.fit === 'board' && b.iw && b.ih) {
+    const ba = b.w / b.h, ia = b.iw / b.ih;
+    if (ia > ba) { t.repeat.x = ba / ia; t.offset.x = (1 - t.repeat.x) / 2; }
+    else { t.repeat.y = ia / ba; t.offset.y = (1 - t.repeat.y) / 2; }
+  }
+}
+function setBoardSize(b, w, h) {
+  b.w = THREE.MathUtils.clamp(w, BOARD_MIN, BOARD_MAX);
+  b.h = THREE.MathUtils.clamp(h, BOARD_MIN, BOARD_MAX);
+  b.obj.scale.set(b.w, b.h, 1);
+  fitTexture(b);
+}
+function fitToImage(b) {                   // 保留画板长边，另一边按图片比例
+  if (!b.iw || !b.ih) return;
+  const L = Math.max(b.w, b.h), a = b.iw / b.ih;
+  if (a >= 1) setBoardSize(b, L, L / a); else setBoardSize(b, L * a, L);
+  ensureInside(b, true);
+}
+
+// ---------- 吸附到面：命中点 + 面法线 → 画板朝向 ----------
+function surfaceHit(e) {
+  setRay(e);
+  const roots = [...items.values()].filter(i => !i.stored).map(i => i.obj);
+  for (const h of ray.intersectObjects([...surfaces, ...roots], true)) {
+    let o = h.object, skip = false;
+    for (; o; o = o.parent) if (o.userData.board || !o.visible) { skip = true; break; }
+    if (skip || !h.face) continue;
+    let host = null;
+    for (let p = h.object; p; p = p.parent) if (p.userData.item && !p.userData.board) { host = p.userData.item; break; }
+    return { point: h.point.clone(), normal: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), host,
+             tri: triOf(h), mat: h.object.material?.name || '' };
+  }
+  return null;
+}
+const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
+// ---------- 面的范围：盒子的每个面由两个直角三角形组成，命中三角形在画板坐标系里的外接矩形就是这个面 ----------
+const FREE_FACE = /^(Floor|Slab|Ceiling|RugMeet)$/;        // 地面、楼板、封顶是不规则多边形，不按三角形判断（本身也够大）
+function triOf(h) {
+  const pos = h.object.geometry.attributes.position;
+  return [h.face.a, h.face.b, h.face.c].map(i => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(h.object.matrixWorld));
+}
+function rectFromTri(tri, mat, origin, X, Y) {              // 返回面相对 origin 的范围 {u0,u1,v0,v1}（米），不是矩形面返回 null
+  if (!tri || FREE_FACE.test(mat)) return null;
+  const us = tri.map(v => _p2.subVectors(v, origin).dot(X)), vs = tri.map(v => _p2.subVectors(v, origin).dot(Y));
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+  const box = (u1 - u0) * (v1 - v0);
+  const area = Math.abs((us[1] - us[0]) * (vs[2] - vs[0]) - (us[2] - us[0]) * (vs[1] - vs[0])) / 2;
+  if (box < 1e-4 || Math.abs(area / box - 0.5) > 0.02) return null;   // 直角边和画板轴对齐的直角三角形才算
+  return { u0, u1, v0, v1 };
+}
+const _p2 = new THREE.Vector3();
+function boardAxes(b) {
+  const q = b.obj.getWorldQuaternion(new THREE.Quaternion());
+  return { q, X: new THREE.Vector3(1, 0, 0).applyQuaternion(q), Y: new THREE.Vector3(0, 1, 0).applyQuaternion(q), N: new THREE.Vector3(0, 0, 1).applyQuaternion(q),
+           C: b.obj.getWorldPosition(new THREE.Vector3()) };
+}
+const faceRay = new THREE.Raycaster();
+function faceUnder(b) {                                     // 画板背后贴着的那个面（相对画板中心的范围）
+  const { X, Y, N, C } = boardAxes(b);
+  faceRay.set(C.clone().addScaledVector(N, 0.02), N.clone().negate());
+  faceRay.far = 0.06;
+  const roots = [...items.values()].filter(i => !i.stored).map(i => i.obj);
+  for (const h of faceRay.intersectObjects([...surfaces, ...roots], true)) {
+    let skip = false;
+    for (let o = h.object; o; o = o.parent) if (o.userData.board || !o.visible) { skip = true; break; }
+    if (skip || !h.face) continue;
+    const fn = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (Math.abs(fn.dot(N)) < 0.99) return null;
+    return rectFromTri(triOf(h), h.object.material?.name || '', h.point.clone().addScaledVector(N, C.clone().sub(h.point).dot(N)), X, Y);
+  }
+  return null;
+}
+const clampIn = (c, half, lo, hi) => (2 * half <= hi - lo ? THREE.MathUtils.clamp(c, lo + half, hi - half) : (lo + hi) / 2);
+function ensureInside(b, shrink) {                          // 缩到面内（按图像尺寸时等比）并把画板挪回面内
+  const rc = faceUnder(b);
+  if (!rc) return;
+  const fw = rc.u1 - rc.u0, fh = rc.v1 - rc.v0;
+  if (shrink && (b.w > fw || b.h > fh)) {
+    if (b.fit === 'image' && b.img) { const k = Math.min(fw / b.w, fh / b.h); setBoardSize(b, b.w * k, b.h * k); }
+    else setBoardSize(b, Math.min(b.w, fw), Math.min(b.h, fh));
+  }
+  const cu = clampIn(0, b.w / 2, rc.u0, rc.u1), cv = clampIn(0, b.h / 2, rc.v0, rc.v1);
+  if (Math.abs(cu) < 1e-6 && Math.abs(cv) < 1e-6) return;
+  const { X, Y, C } = boardAxes(b);
+  C.addScaledVector(X, cu).addScaledVector(Y, cv);
+  b.obj.position.copy(b.obj.parent.worldToLocal(C));
+}
+function frameFor(hit, spinDeg) {
+  const n = hit.normal.clone();
+  if (n.dot(ray.ray.direction) > 0) n.negate();           // 双面（玻璃）从哪边点就贴在哪边
+  let up;
+  if (Math.abs(n.y) < 0.9) up = new THREE.Vector3(0, 1, 0);                 // 立面：保持竖直
+  else {                                                                       // 水平面：朝向和视线一致，并对齐到最近的轴
+    const c = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const v = Math.abs(c.y) > 0.99 ? f : c;
+    v.y = 0;
+    up = Math.abs(v.x) > Math.abs(v.z) ? new THREE.Vector3(Math.sign(v.x), 0, 0) : new THREE.Vector3(0, 0, Math.sign(v.z) || -1);
+    if (n.y < 0) up.negate();
+  }
+  _y.copy(up).addScaledVector(n, -up.dot(n)).normalize();
+  _x.crossVectors(_y, n).normalize();
+  _m.makeBasis(_x, _y, n);
+  const q = new THREE.Quaternion().setFromRotationMatrix(_m);
+  q.multiply(_q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(spinDeg || 0)));
+  return { n, q };
+}
+function boardOffset(b) {                  // 离面距离：2mm，多块重叠时按创建顺序再错开一点
+  const i = [...boardItems.keys()].indexOf(b.name);
+  return 0.002 + (Math.max(i, 0) % 8) * 0.0004;
+}
+function placeBoardAt(b, hit, gu = 0, gv = 0, free = false) {   // gu/gv：抓取点相对画板中心的偏移（米），拖动时不跳；free=按住 Alt 不限制在面内
+  const { n, q } = frameFor(hit, b.spin);
+  const X = new THREE.Vector3(1, 0, 0).applyQuaternion(q), Y = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  let cu = -gu, cv = -gv;
+  const rc = free ? null : rectFromTri(hit.tri, hit.mat, hit.point, X, Y);
+  if (rc) { cu = clampIn(cu, b.w / 2, rc.u0, rc.u1); cv = clampIn(cv, b.h / 2, rc.v0, rc.v1); }
+  const p = hit.point.clone().addScaledVector(X, cu).addScaledVector(Y, cv).addScaledVector(n, boardOffset(b));
+  if (b.obj.parent !== scene) scene.attach(b.obj);
+  b.obj.position.copy(p);
+  b.obj.quaternion.copy(q);
+}
+function attachToHost(b, host) {
+  if (host) { host.obj.attach(b.obj); b.parent = host.name; }
+  else { scene.attach(b.obj); b.parent = null; }
+  b.obj.scale.set(b.w, b.h, 1);               // attach 会按父物体换算缩放，家具都是 1 倍，这里再钉一次
+}
+
+// ---------- 放置工具 ----------
+let boardTool = null;
+const ghost = new THREE.Mesh(boardGeo, new THREE.MeshBasicMaterial({
+  color: '#ff7a1a', transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false,
+  polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide,
+}));
+const ghostEdge = new THREE.LineSegments(boardEdge, frameSel);
+ghostEdge.raycast = () => {};
+ghost.add(ghostEdge);
+ghost.scale.set(1.0, 0.7, 1); ghost.visible = false; ghost.renderOrder = 26;
+scene.add(ghost);
+const boardBtn = document.getElementById('t-board');
+function setBoardTool(on) {
+  if (on) { select(null); if (mode !== 'office') goView('axo'); }
+  boardTool = on ? { down: null } : null;
+  ghost.visible = false;
+  boardBtn.setAttribute('aria-pressed', String(on));
+  cv.style.cursor = on ? 'crosshair' : '';
+  updateHelp(); redraw();
+}
+boardBtn.onclick = () => setBoardTool(!boardTool);
+function ghostMove(e) {
+  const hit = surfaceHit(e);
+  ghost.visible = !!hit;
+  if (hit) {                              // 预览和真正放下时一样：按面大小定尺寸、限制在面内
+    const { n, q } = frameFor(hit, 0);
+    const X = new THREE.Vector3(1, 0, 0).applyQuaternion(q), Y = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const rc = rectFromTri(hit.tri, hit.mat, hit.point, X, Y);
+    let w = 1.0, h = 0.7, cu = 0, cv = 0;
+    if (rc) {
+      w = Math.max(BOARD_MIN, Math.min(w, (rc.u1 - rc.u0) * 0.9)); h = Math.max(BOARD_MIN, Math.min(h, (rc.v1 - rc.v0) * 0.9));
+      cu = clampIn(0, w / 2, rc.u0, rc.u1); cv = clampIn(0, h / 2, rc.v0, rc.v1);
+    }
+    ghost.scale.set(w, h, 1);
+    ghost.quaternion.copy(q);
+    ghost.position.copy(hit.point).addScaledVector(X, cu).addScaledVector(Y, cv).addScaledVector(n, 0.004);
+  }
+  redraw();
+}
+function createBoardAt(hit) {
+  pushHistory(snap());
+  const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  let w = 1.0, h = 0.7;
+  const { q } = frameFor(hit, 0);
+  const rc = rectFromTri(hit.tri, hit.mat, hit.point, new THREE.Vector3(1, 0, 0).applyQuaternion(q), new THREE.Vector3(0, 1, 0).applyQuaternion(q));
+  if (rc) { w = Math.max(BOARD_MIN, Math.min(w, (rc.u1 - rc.u0) * 0.9)); h = Math.max(BOARD_MIN, Math.min(h, (rc.v1 - rc.v0) * 0.9)); }   // 面小（桌面、柱子）就缩到面的九成
+  const b = createBoard({ id, parent: null, p: [0, 0, 0], q: [0, 0, 0, 1], w, h, fit: 'board', img: null, iw: 0, ih: 0, spin: 0 });
+  placeBoardAt(b, hit);
+  attachToHost(b, hit.host);
+  saveBoards();
+  setBoardTool(false);
+  select(b);
+}
+
+// ---------- 四角手柄：拖动调大小（对角固定；Shift 或「按图像尺寸」时锁定比例） ----------
+const handleMat = new THREE.MeshBasicMaterial({ color: '#ff7a1a', depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+const handleRing = new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+const handles = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+  const h = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), handleMat);
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), handleRing);
+  ring.renderOrder = 29; h.renderOrder = 30; ring.position.z = -0.001;
+  h.add(ring);
+  h.userData.corner = [sx, sy]; h.visible = false;
+  scene.add(h);
+  return h;
+});
+const _p = new THREE.Vector3(), _wq = new THREE.Quaternion();
+function updateHandles() {
+  const b = selected?.kind === 'board' && !boardTool ? selected : null;
+  for (const h of handles) {
+    h.visible = !!b;
+    if (!b) continue;
+    const [sx, sy] = h.userData.corner;
+    b.obj.localToWorld(_p.set(sx / 2, sy / 2, 0));
+    b.obj.getWorldQuaternion(_wq);
+    const n = new THREE.Vector3(0, 0, 1).applyQuaternion(_wq);
+    h.position.copy(_p).addScaledVector(n, 0.003);
+    h.quaternion.copy(_wq);
+    h.scale.setScalar(Math.max(0.015, Math.min(camera.position.distanceTo(_p) * 0.009, Math.min(b.w, b.h) * 0.2)));   // 屏幕上大小基本不变，但不超过画板短边的 1/5
+  }
+}
+function pickHandle(e) {
+  if (selected?.kind !== 'board') return null;
+  setRay(e);
+  const hit = ray.intersectObjects(handles, false)[0];
+  return hit ? hit.object : null;
+}
+function startResize(b, handle, e) {
+  const [sx, sy] = handle.userData.corner;
+  const wq = b.obj.getWorldQuaternion(new THREE.Quaternion());
+  const X = new THREE.Vector3(1, 0, 0).applyQuaternion(wq), Y = new THREE.Vector3(0, 1, 0).applyQuaternion(wq), N = new THREE.Vector3(0, 0, 1).applyQuaternion(wq);
+  const anchor = b.obj.localToWorld(new THREE.Vector3(-sx / 2, -sy / 2, 0));
+  const rc = faceUnder(b);                 // 对角固定时，这个角最多能拉到面的边
+  const max = rc ? { w: sx > 0 ? rc.u1 + b.w / 2 : b.w / 2 - rc.u0, h: sy > 0 ? rc.v1 + b.h / 2 : b.h / 2 - rc.v0 } : null;
+  drag = { it: b, resize: true, sx, sy, X, Y, anchor, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(N, anchor),
+           aspect: b.w / b.h, max, before: snap(), moved: false };
+}
+function resizeMove(e) {
+  setRay(e);
+  const p = ray.ray.intersectPlane(drag.plane, new THREE.Vector3());
+  if (!p) return;
+  const d = p.sub(drag.anchor), b = drag.it;
+  let w = Math.max(BOARD_MIN, d.dot(drag.X) * drag.sx), h = Math.max(BOARD_MIN, d.dot(drag.Y) * drag.sy);
+  const lock = e.shiftKey || (b.fit === 'image' && b.img), a = drag.aspect;
+  if (lock) { if (w / h > a) h = w / a; else w = h * a; }          // 锁定比例：取变化更大的一边
+  if (drag.max && !e.altKey) {                                      // 不拉出面外（Alt 放开限制）
+    if (w > drag.max.w) { w = drag.max.w; if (lock) h = w / a; }
+    if (h > drag.max.h) { h = drag.max.h; if (lock) w = h * a; }
+  }
+  setBoardSize(b, w, h);
+  const c = drag.anchor.clone().addScaledVector(drag.X, drag.sx * b.w / 2).addScaledVector(drag.Y, drag.sy * b.h / 2);
+  b.obj.position.copy(b.obj.parent.worldToLocal(c));
+  drag.moved = true;
+  if (selected === b) refreshBoardFields(b);
+  redraw();
+}
+
+// ---------- 拖动画板：沿着面滑动，可跨到别的面、贴到家具上 ----------
+function startBoardMove(b) {
+  const g = b.obj.worldToLocal(pick.lastPoint ? pick.lastPoint.clone() : b.obj.getWorldPosition(new THREE.Vector3()));
+  drag = { it: b, board: true, gu: g.x * b.w, gv: g.y * b.h, host: null, before: snap(), moved: false };
+}
+function boardMove(e) {
+  const hit = surfaceHit(e);
+  if (!hit) return;
+  placeBoardAt(drag.it, hit, drag.gu, drag.gv, e.altKey);
+  drag.host = hit.host; drag.moved = true;
+  redraw();
+}
+
+// ---------- 上传图片 ----------
+const boardFile = document.getElementById('board-file');
+let uploadFor = null;
+function chooseImage(b) { uploadFor = b; boardFile.click(); }
+boardFile.onchange = async () => {
+  const f = boardFile.files[0], b = uploadFor;
+  boardFile.value = ''; uploadFor = null;
+  if (!f || !b || !boardItems.has(b.name)) return;
+  try {
+    const { url, w, h, png } = await downscale(f, 2048);
+    const id = 'img' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    memImg.set(id, url);
+    try { await idb.set(id, url); } catch { /* 只留在内存，刷新后丢失 */ }
+    pushHistory(snap());
+    Object.assign(b, { img: id, iw: w, ih: h, png });
+    if (b.fit === 'image') fitToImage(b);
+    saveBoards();
+    await loadBoardImage(b);
+    if (selected === b) { openBubble(b); placeBubble(); }
+  } catch { alert('图片读取失败，换一张试试（支持 JPG / PNG / WebP / GIF）'); }
+};
+async function downscale(file, max) {      // 最长边压到 2048px：画质够用，也控制本地存储体积
+  const src = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    const png = /png|webp|gif|svg/.test(file.type);
+    return { url: c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.9), w, h, png };
+  } finally { URL.revokeObjectURL(src); }
+}
+
+// ---------- 画板气泡 ----------
+function boardBubble(b) {
+  const m = v => v.toFixed(2);
+  bubbleEl.innerHTML = `
+    <div class="b-head"><b class="b-title">画板</b><button class="b-x" type="button" aria-label="关闭">×</button></div>
+    <div class="b-body">
+      <button class="b-up" type="button">${b.img ? '更换图片' : '上传图片'}</button>
+      <div class="b-row"><span>继承方式</span><div class="seg">
+        <button type="button" data-fit="image" aria-pressed="${b.fit === 'image'}">按图像尺寸</button>
+        <button type="button" data-fit="board" aria-pressed="${b.fit === 'board'}">按画板尺寸</button></div></div>
+      <div class="b-row"><span>尺寸 m</span><div class="b-wh">
+        <input data-d="w" type="number" min="${BOARD_MIN}" max="${BOARD_MAX}" step="0.05" value="${m(b.w)}" aria-label="宽（米）">
+        <i>×</i>
+        <input data-d="h" type="number" min="${BOARD_MIN}" max="${BOARD_MAX}" step="0.05" value="${m(b.h)}" aria-label="高（米）"></div></div>
+    </div>
+    <div class="b-acts">
+      <button type="button" data-a="15" title="逆时针转 15°">左转 15°</button>
+      <button type="button" data-a="-15" title="顺时针转 15°（R 键）">右转 15°</button>
+      <button type="button" data-a="-90">转 90°</button>
+      <button type="button" data-a="store" title="删除画板（Delete）">删除</button>
+    </div>
+    <div class="b-tip">${b.fit === 'image' ? '按图像尺寸：画板跟随图片比例，整张显示' : '按画板尺寸：图片铺满画板，超出部分居中裁掉'} · 拖动可贴到别的面 · 拖四角调大小</div>`;
+  bubbleEl.querySelector('.b-x').onclick = () => select(null);
+  bubbleEl.querySelector('.b-up').onclick = () => chooseImage(b);
+  bubbleEl.querySelectorAll('[data-fit]').forEach(btn => btn.onclick = () => {
+    if (b.fit === btn.dataset.fit) return;
+    pushHistory(snap());
+    b.fit = btn.dataset.fit;
+    if (b.fit === 'image') fitToImage(b); else fitTexture(b);
+    saveBoards(); boardBubble(b); placeBubble(); redraw();
+  });
+  bubbleEl.querySelectorAll('[data-d]').forEach(inp => {
+    inp.onchange = () => {
+      const v = parseFloat(inp.value);
+      if (!(v > 0)) { refreshBoardFields(b); return; }
+      const before = snap(), lock = b.fit === 'image' && b.img, a = b.w / b.h;
+      if (inp.dataset.d === 'w') setBoardSize(b, v, lock ? v / a : b.h); else setBoardSize(b, lock ? v * a : b.w, v);
+      ensureInside(b, true);
+      saveBoards();
+      if (before !== snap()) pushHistory(before);
+      refreshBoardFields(b); placeBubble(); redraw();
+    };
+  });
+  bubbleEl.querySelectorAll('[data-a]').forEach(btn => {
+    btn.onclick = () => (btn.dataset.a === 'store' ? deleteBoard(b) : rotateItem(b, +btn.dataset.a));
+  });
+}
+function refreshBoardFields(b) {
+  const w = bubbleEl.querySelector('[data-d="w"]'), h = bubbleEl.querySelector('[data-d="h"]');
+  if (w && document.activeElement !== w) w.value = b.w.toFixed(2);
+  if (h && document.activeElement !== h) h.value = b.h.toFixed(2);
+}
+function deleteBoard(b) {
+  pushHistory(snap());
+  if (selected === b) select(null);
+  if (hovered === b) hovered = null;
+  b.obj.removeFromParent();
+  if (b.obj.material.map && b.obj.material.map !== placeholderTex) b.obj.material.map.dispose();
+  b.obj.material.dispose();
+  boardItems.delete(b.name);
+  saveBoards(); redraw();
+}
+
 // ---------- 渐进式操作说明：侧边一行跟着当前状态变，完整列表折叠在下面 ----------
 const helpNow = document.getElementById('help-now');
 const touchOnly = matchMedia('(hover: none)').matches;
 function updateHelp() {
   helpNow.textContent =
-    placing ? '松开放下 · 橙线表示已对齐 · R 旋转 · 拖回收纳栏取消'
+    boardTool ? '点任意墙面、柱子、玻璃、桌面或地面放置画板 · 拖动仍可转视角 · Esc 取消'
+    : drag?.resize ? '拖动调整大小 · 按住 Shift 锁定比例'
+    : drag?.board ? '松开贴到当前的面上 · 可以拖到墙、桌面、地面等任何面'
+    : selected?.kind === 'board' ? '拖动画板换位置 · 拖四角调大小 · 不会超出所贴的面（按住 Alt 放开） · R 旋转 · Delete 删除'
+    : placing ? '松开放下 · 橙线表示已对齐 · R 旋转 · 拖回收纳栏取消'
     : drag ? '松开放下 · 橙线表示已对齐 · 按住 Alt 自由放置 · R 旋转'
     : selected ? (touchOnly ? '按住它拖动摆放 · 气泡里可旋转、收纳' : '按住它拖动摆放 · R 旋转 · Delete 收纳 · ⌘/Ctrl+Z 撤回')
     : (touchOnly ? '单指旋转视角 · 点工位或家具可选中编辑' : '拖动旋转视角 · 点工位或家具可选中编辑');
@@ -760,8 +1255,8 @@ function updateHelp() {
 function loadLayout() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}');
-    return { pos: v.pos || {}, info: v.info || {} };
-  } catch { return { pos: {}, info: {} }; }
+    return { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [] };
+  } catch { return { pos: {}, info: {}, boards: [] }; }
 }
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* 隐私模式 */ } }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -804,6 +1299,7 @@ function applyLayout() {
     it.stored = !!(s && s.s);
     it.obj.visible = !it.stored;
   }
+  rebuildBoards();
   refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
 }
 function saveItem(it) {
@@ -819,8 +1315,13 @@ function updateCounts() {
 
 // ---------- 高亮：悬停浅橙、选中橙色（每个网格克隆一份材质，取消时换回） ----------
 function tint(obj, level) {
+  if (obj.userData.board) {
+    obj.userData.frame.visible = level > 0;
+    obj.userData.frame.material = level === 2 ? frameSel : frameHov;
+    return;
+  }
   obj.traverse(m => {
-    if (!m.isMesh) return;
+    if (!m.isMesh || m.userData.board) return;
     const base = m.userData.baseMat || (m.userData.baseMat = m.material);
     if (!level) { m.material = base; return; }
     const key = level === 2 ? 'selMat' : 'hovMat';
@@ -844,7 +1345,9 @@ function setRay(e) {
 }
 function pick(e) {                       // 第一个命中的是可动物体才算；被墙、顶板挡住的不算
   setRay(e);
-  const hit = ray.intersectObjects([...pickRoots, ...occluders], true)[0];
+  const bs = [...boardItems.values()].filter(boardVisible).map(b => b.obj);
+  const hit = ray.intersectObjects([...bs, ...pickRoots, ...occluders], true)[0];
+  pick.lastPoint = hit ? hit.point.clone() : null;
   if (!hit) return null;
   for (let o = hit.object; o; o = o.parent) if (o.userData.item) return o.userData.item;
   return null;
@@ -882,6 +1385,7 @@ function select(it) {
   redraw();
 }
 function openBubble(it) {
+  if (it.kind === 'board') return boardBubble(it);
   const i = infoOf(it);
   const field = (k, label, ph = '') => `<label><span>${label}</span><input data-k="${k}" value="${esc(i[k] ?? '')}" placeholder="${ph}" maxlength="40"></label>`;
   const body = it.kind === 'desk'
@@ -915,6 +1419,14 @@ function openBubble(it) {
   });
 }
 function rotateItem(it, deg) {
+  if (it.kind === 'board') {               // 画板绕自身法线转
+    if (!drag) pushHistory(snap());
+    it.spin = ((it.spin || 0) + deg) % 360;
+    it.obj.rotateZ(THREE.MathUtils.degToRad(deg));
+    if (!drag) { ensureInside(it, true); saveBoards(); if (selected === it) refreshBoardFields(it); }
+    redraw();
+    return;
+  }
   if (!placing && !drag) pushHistory(snap());
   it.obj.rotateOnWorldAxis(Y_AXIS, THREE.MathUtils.degToRad(deg));
   const st = drag || placing;
@@ -923,8 +1435,9 @@ function rotateItem(it, deg) {
   shadowsDirty(); redraw();
 }
 function store(it, record = true) {
+  if (it.kind === 'board') return deleteBoard(it);
   if (record) pushHistory(snap());
-  if (selected === it) select(null);
+  if (selected === it || (selected?.kind === 'board' && selected.parent === it.name)) select(null);
   if (hovered === it) { tint(it.obj, 0); hovered = null; }
   it.stored = true;
   it.obj.visible = false;
@@ -1000,8 +1513,24 @@ function placeEnd(e) {
 // ---------- 画布上的指针：点选 / 拖动已选中物体（捕获阶段先于 OrbitControls） ----------
 cv.addEventListener('pointerdown', e => {
   if (mode !== 'office' || e.button !== 0 || placing) return;
+  if (boardTool) { down = { x: e.clientX, y: e.clientY, it: null }; return; }   // 放画板：点一下放，拖动仍然转镜头
+  const hd = pickHandle(e);
+  if (hd) {
+    startResize(selected, hd, e);
+    controls.enabled = false;
+    cv.setPointerCapture(e.pointerId);
+    updateHelp();
+    return;
+  }
   const it = pick(e);
   down = { x: e.clientX, y: e.clientY, it };
+  if (it && it === selected && it.kind === 'board') {
+    startBoardMove(it);
+    controls.enabled = false;
+    cv.setPointerCapture(e.pointerId);
+    updateHelp();
+    return;
+  }
   if (it && it === selected) {
     const p = floorPoint(e);
     if (!p) return;
@@ -1014,6 +1543,9 @@ cv.addEventListener('pointerdown', e => {
   }
 }, { capture: true });
 cv.addEventListener('pointermove', e => {
+  if (drag?.resize) { resizeMove(e); return; }
+  if (drag?.board) { boardMove(e); return; }
+  if (boardTool) { ghostMove(e); return; }
   if (drag) {
     const p = floorPoint(e);
     if (!p) return;
@@ -1029,6 +1561,15 @@ cv.addEventListener('pointermove', e => {
   if (e.buttons === 0 && e.pointerType === 'mouse') hoverAt(e);
 });
 function endDrag(e) {
+  if (drag.resize || drag.board) {
+    const d = drag;
+    drag = null;
+    controls.enabled = true;
+    if (d.board && d.moved) attachToHost(d.it, d.host);
+    if (d.moved) { saveBoards(); if (d.before !== snap()) pushHistory(d.before); }
+    updateHelp(); redraw();
+    return;
+  }
   const it = drag.it, moved = drag.moved, before = drag.before;
   drag = null;
   controls.enabled = true;
@@ -1043,6 +1584,14 @@ function endDrag(e) {
 }
 cv.addEventListener('pointerup', e => {
   if (drag) { endDrag(e); down = null; return; }
+  if (boardTool) {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+      const hit = surfaceHit(e);
+      if (hit) createBoardAt(hit);
+    }
+    down = null;
+    return;
+  }
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) select(down.it);   // 点一下（没拖镜头）才算选
   down = null;
 });
@@ -1052,6 +1601,7 @@ function hoverAt(e) {
   const t = performance.now();
   if (t - lastHover < 40 || mode !== 'office') return;
   lastHover = t;
+  if (pickHandle(e)) { cv.style.cursor = 'nwse-resize'; return; }
   const it = pick(e);
   if (it !== hovered) {
     if (hovered && hovered !== selected) tint(hovered.obj, 0);
@@ -1063,6 +1613,7 @@ function hoverAt(e) {
 }
 addEventListener('keydown', e => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
+  if (e.key === 'Escape' && boardTool) { setBoardTool(false); return; }
   const it = placing?.it || drag?.it || selected;
   if (!it) return;
   if (e.key === 'r' || e.key === 'R') { rotateItem(it, e.shiftKey ? 15 : -15); e.preventDefault(); }
@@ -1075,9 +1626,14 @@ const foldBtn = document.getElementById('tray-fold');
 function setFold(f) { trayEl.classList.toggle('folded', f); foldBtn.textContent = f ? '展开' : '收起'; foldBtn.setAttribute('aria-expanded', String(!f)); }
 foldBtn.onclick = () => setFold(!trayEl.classList.contains('folded'));
 if (matchMedia('(max-width: 520px)').matches) setFold(true);
-document.getElementById('lay-export').onclick = () => {
+document.getElementById('lay-export').onclick = async () => {
+  const images = {};
+  for (const r of layout.boards || []) {
+    if (!r.img || images[r.img]) continue;
+    images[r.img] = memImg.get(r.img) || await idb.get(r.img).catch(() => null);
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(layout, null, 2)], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...layout, images }, null, 2)], { type: 'application/json' }));
   a.download = '意符办公室布局.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -1091,12 +1647,17 @@ fileIn.onchange = async () => {
   try {
     const v = JSON.parse(await f.text());
     pushHistory(snap());
-    layout = { pos: v.pos || {}, info: v.info || {} };
+    for (const [id, url] of Object.entries(v.images || {})) {
+      if (!url) continue;
+      memImg.set(id, url);
+      await idb.set(id, url).catch(() => {});
+    }
+    layout = { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [] };
     saveLayout(); select(null); applyLayout();
   } catch { alert('这个文件不是有效的布局文件'); }
 };
 document.getElementById('lay-reset').onclick = () => {
-  if (!confirm('把所有物品恢复到默认位置？（工位信息会保留）')) return;
+  if (!confirm('把所有物品恢复到默认位置？（工位信息和画板会保留）')) return;
   pushHistory(snap());
   layout.pos = {};
   saveLayout(); select(null); applyLayout();
@@ -1153,6 +1714,7 @@ renderer.setAnimationLoop(now => {
   }
   renderer.render(scene, camera);
   if (selected) placeBubble();
+  updateHandles();
   labels.render(scene, camera);
   if (selected) bubbleWrap.style.zIndex = '100000';   // CSS2D 按距离排层级，气泡始终压在区域标签上面
 });
