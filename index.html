@@ -190,7 +190,7 @@
       <dl class="h-list">
         <dt>浏览</dt><dd>左键拖动旋转 · 滚轮缩放 · 右键拖动平移；触屏单指旋转、双指缩放平移</dd>
         <dt>选中</dt><dd>点工位或家具，变橙色并在上方弹出信息，可直接编辑；点空白或 Esc 取消</dd>
-        <dt>摆放</dt><dd>选中后按住拖动；自动吸附网格和旁边物品的边线、中线（橙线提示），按住 Alt 自由放置</dd>
+        <dt>摆放</dt><dd>选中后按住拖动，拖动时地面出现网格；自动吸附网格和旁边物品的边线、中线（橙线提示），按住 Alt 自由放置；工具条「网格」可关掉网格吸附</dd>
         <dt>旋转</dt><dd>R 顺时针 15° · Shift+R 逆时针 · 气泡里可转 90°</dd>
         <dt>收纳</dt><dd>点「收纳」、按 Delete，或拖到右侧收纳栏；从收纳栏按住拖回场景</dd>
         <dt>撤回</dt><dd>⌘/Ctrl+Z 撤回 · ⌘/Ctrl+Shift+Z 重做，工具条上也有按钮</dd>
@@ -208,7 +208,7 @@
       <span class="sep" aria-hidden="true"></span>
       <button id="t-spin" type="button" aria-pressed="false">自动旋转</button>
       <button id="t-tags" type="button" aria-pressed="true">区域标签</button>
-      <button id="t-grid" type="button" aria-pressed="true">网格</button>
+      <button id="t-grid" type="button" aria-pressed="true" title="拖动时显示网格并吸附">网格</button>
       <span class="sep" aria-hidden="true"></span>
       <button id="t-undo" type="button" disabled title="撤回（⌘/Ctrl+Z）">撤回</button>
       <button id="t-redo" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）">重做</button>
@@ -517,7 +517,7 @@ const VIEWS = {
 function setMode(m) {   // office：只看本层，下部楼层融进雾里；tower：显示整栋，上部楼层半透明
   mode = m;
   if (m === 'tower') select(null);
-  if (gridMesh) gridMesh.visible = gridOn && m === 'office';
+  if (gridMesh) gridMesh.visible = false;
   for (const o of upper) o.visible = m === 'tower';
   labels.domElement.classList.toggle('mode-tower', m === 'tower');
   redraw();
@@ -692,13 +692,15 @@ function addGrid(root) {
   }));
   gridMesh.position.y = 0.003;
   gridMesh.renderOrder = 3;
+  gridMesh.visible = false;               // 平时隐藏，拖动/摆放时才出现
   scene.add(gridMesh);
 }
+function showGrid(on) { if (gridMesh) gridMesh.visible = on && gridOn && mode === 'office'; }
 const gridBtn = document.getElementById('t-grid');
 gridBtn.onclick = () => {
-  gridOn = !gridOn;
+  gridOn = !gridOn;                      // 开：拖动时显示网格并吸附；关：不显示、不吸附
   gridBtn.setAttribute('aria-pressed', String(gridOn));
-  if (gridMesh) gridMesh.visible = gridOn && mode === 'office';
+  showGrid(!!(drag || placing));
   redraw();
 };
 
@@ -953,6 +955,7 @@ function startPlacing(it, e) {
   e.preventDefault();
   if (mode !== 'office') goView('axo');
   placing = { it, before: snap(), rel: relBox(it), others: boxesExcept(it) };
+  showGrid(true);
   updateHelp();
   addEventListener('pointermove', placeMove);
   addEventListener('pointerup', placeEnd);
@@ -979,6 +982,7 @@ function placeEnd(e) {
   const it = placing.it, before = placing.before;
   placing = null;
   hideGuides();
+  showGrid(false);
   trayEl.classList.remove('hot');
   if (e.type === 'pointercancel' || overTray(e) || !it.obj.visible) {   // 没放进场景：留在收纳栏
     it.obj.visible = false;
@@ -1003,6 +1007,7 @@ cv.addEventListener('pointerdown', e => {
     if (!p) return;
     drag = { it, off: new THREE.Vector3(it.obj.position.x - p.x, 0, it.obj.position.z - p.z), moved: false,
              before: snap(), rel: relBox(it), others: boxesExcept(it) };
+    showGrid(true);
     updateHelp();
     controls.enabled = false;            // 本次按下不转镜头
     cv.setPointerCapture(e.pointerId);
@@ -1028,6 +1033,7 @@ function endDrag(e) {
   drag = null;
   controls.enabled = true;
   hideGuides();
+  showGrid(false);
   trayEl.classList.remove('hot');
   if (moved && overTray(e)) store(it, false);
   else if (moved) saveItem(it);
