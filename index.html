@@ -687,7 +687,7 @@ function setUiMode(next, keepSelection = false) {
     if (boardTool) setBoardTool(false);
     setTrayOpen(false);
     if (!keepSelection) select(null);
-    collab.setLock(null);
+    else if (selected) collab.setLock(selected.name, false);
   } else if (selected) {
     if (lockedByOther(selected)) {
       showToast(`${lockedByOther(selected).name} 正在编辑此项`, true);
@@ -2451,7 +2451,9 @@ function applyLayout() {
     it.obj.updateMatrixWorld(true);
   }
   rebuildBoards();
-  refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
+  refreshPickables(); renderTray(); updateCounts();
+  if (typeof reapplyRemoteSelections === 'function') reapplyRemoteSelections();
+  shadowsDirty(); redraw();
 }
 function saveItem(it) {
   layout.pos[it.name] = { x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4), s: it.stored ? 1 : 0 };
@@ -2467,7 +2469,7 @@ function updateCounts() {
   document.getElementById('n-seat').textContent = vis.filter(i => i.kind === 'chair').length;
 }
 
-// ---------- 高亮：0 原色 / 1 悬停浅橙 / 2 选中橙色 / 3 碰撞警告红 ----------
+// ---------- 高亮：0 原色 / 1 悬停浅色 / 2 本人专属色选中 / 3 碰撞警告红 ----------
 function tint(obj, level) {
   if (obj.userData.board) {
     obj.userData.frame.visible = level > 0;
@@ -2478,7 +2480,7 @@ function tint(obj, level) {
     if (!m.isMesh || m.userData.board) return;
     const base = m.userData.baseMat || (m.userData.baseMat = m.material);
     if (!level) { m.material = base; return; }
-    const key = level === 3 ? 'warnMat' : level === 2 ? 'selMat' : 'hovMat';
+    const key = level === 3 ? 'warnMat' : level === 2 ? ('selMat_' + PICK.getHexString()) : ('hovMat_' + PICK.getHexString());
     if (!m.userData[key]) {
       const c = base.clone();
       const col = level === 3 ? WARN : PICK;
@@ -2542,8 +2544,8 @@ function select(it) {
     return;
   }
   if (selected) {
-    const lk = lockedByOther(selected);
-    if (lk) tintPeer(selected.obj, lk.color); else tint(selected.obj, 0);
+    const rs = selectedByOther(selected);
+    if (rs) tintPeer(selected.obj, rs.color); else tint(selected.obj, 0);
   }
   selected = it;
   if (it) {
@@ -2552,8 +2554,8 @@ function select(it) {
     placeBubble();
   }
   bubble.visible = !!it;
-  if (hovered && hovered !== selected && !lockedByOther(hovered)) tint(hovered.obj, 1);
-  if (uiMode === 'edit') collab.setLock(it ? it.name : null, false);
+  if (hovered && hovered !== selected && !selectedByOther(hovered)) tint(hovered.obj, 1);
+  collab.setLock(it ? it.name : null, false);
   cv.style.cursor = '';
   updateHandles();
   updateHelp();
@@ -3201,11 +3203,11 @@ function hoverAt(e) {
   const it = pick(e);
   if (it !== hovered) {
     if (hovered && hovered !== selected) {
-      const lk = lockedByOther(hovered);
-      if (lk) tintPeer(hovered.obj, lk.color); else tint(hovered.obj, 0);
+      const rs = selectedByOther(hovered);
+      if (rs) tintPeer(hovered.obj, rs.color); else tint(hovered.obj, 0);
     }
     hovered = it;
-    if (it && it !== selected && !lockedByOther(it)) tint(it.obj, 1);
+    if (it && it !== selected && !selectedByOther(it)) tint(it.obj, 1);
     redraw();
   }
   cv.style.cursor = !it ? '' : (uiMode === 'edit' && it === selected) ? 'move' : 'pointer';
@@ -3294,7 +3296,12 @@ document.getElementById('lay-reset').onclick = () => {
 // ================= 多人实时协作引擎（Supabase 云端 + 本机多标签 BroadcastChannel 回退） =================
 const AUTH_KEY = 'yifu-office-auth-v1';
 const CLOUD_KEY = 'yifu-office-cloud-v1';
-const PEER_COLORS = ['#2f9e44', '#1c7ed6', '#7950f2', '#e64980', '#0ca678', '#0b7285', '#d6336c', '#5c7cfa'];
+const TAB_COLOR_KEY = 'yifu-office-tab-color-v1';
+const PEER_COLORS = [
+  '#ff7a1a', '#1c7ed6', '#2f9e44', '#7950f2',
+  '#e64980', '#0ca678', '#0b7285', '#ae3ec9',
+  '#3b5bdb', '#d9480f', '#c2255c', '#5c940d',
+];
 
 function loadAuth() {
   try { return JSON.parse(localStorage.getItem(AUTH_KEY) || '{}'); } catch { return {}; }
@@ -3317,21 +3324,81 @@ function getCloudConfig() {
 }
 
 let myAuth = loadAuth();
-if (!myAuth.color) {
-  myAuth.color = PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)];
-  saveAuth(myAuth);
-}
 const myPeerId = 'p' + Math.random().toString(36).slice(2, 9);
+const myJoinedAt = Date.now() + Math.random();
+let myColor = (() => {
+  try {
+    const sc = sessionStorage.getItem(TAB_COLOR_KEY);
+    if (sc && PEER_COLORS.includes(sc)) return sc;
+  } catch { /* ignore */ }
+  const c = (myAuth.color && PEER_COLORS.includes(myAuth.color))
+    ? myAuth.color
+    : PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)];
+  try { sessionStorage.setItem(TAB_COLOR_KEY, c); } catch { /* ignore */ }
+  return c;
+})();
+
+function applyMyColor(hex) {
+  myColor = hex;
+  try { sessionStorage.setItem(TAB_COLOR_KEY, hex); } catch { /* ignore */ }
+  PICK.set(hex);
+  frameSel.color.set(hex);
+  frameHov.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.45);
+  handleMat.color.set(hex);
+  ghost.material.color.set(hex);
+  guideMat.color.set(hex);
+  document.documentElement.style.setProperty('--pick', hex);
+  if (selected) tint(selected.obj, 2);
+  if (hovered && hovered !== selected && !selectedByOther(hovered)) tint(hovered.obj, 1);
+  redraw();
+}
+applyMyColor(myColor);
+
+// 保证在线的每个人颜色互不重复：若发现比自己先进入的成员占用了同一颜色，自动切换到一个未使用的专属色
+function ensureUniqueMyColor() {
+  const takenByEarlier = new Set();
+  const takenByAll = new Set();
+  for (const p of remotePeers.values()) {
+    if (!p.color) continue;
+    takenByAll.add(p.color);
+    const pAt = p.joinedAt || 0;
+    if (pAt < myJoinedAt || (pAt === myJoinedAt && p.id < myPeerId)) {
+      takenByEarlier.add(p.color);
+    }
+  }
+  if (!takenByEarlier.has(myColor)) return false;
+  const free = PEER_COLORS.find(c => !takenByAll.has(c)) || PEER_COLORS.find(c => !takenByEarlier.has(c));
+  if (free && free !== myColor) {
+    applyMyColor(free);
+    return true;
+  }
+  return false;
+}
+
 const myDisplayName = () => myAuth.name || ('访客-' + myPeerId.slice(-3).toUpperCase());
 
-const remotePeers = new Map();     // peerId → { id, name, color, editing, cam, targetPos, curPos, cursorObj, lastCursorAt, lastSeen }
-const remoteLocks = new Map();     // itemId → { peerId, name, color, dragging, badge }
+const remotePeers = new Map();     // peerId → { id, name, color, editing, joinedAt, cam, targetPos, curPos, cursorObj, lastCursorAt, lastSeen }
+const remoteLocks = new Map();     // peerId → { peerId, itemId, name, color, editing, dragging, badge, el, boxHelper }
 const peerMatCache = new Map();    // color → LineBasicMaterial
+
+function selectedByOther(it) {
+  if (!it) return null;
+  let fallback = null;
+  for (const lk of remoteLocks.values()) {
+    if (lk.itemId === it.name && lk.peerId !== myPeerId) {
+      if (lk.editing) return lk;
+      fallback = lk;
+    }
+  }
+  return fallback;
+}
 
 function lockedByOther(it) {
   if (!it) return null;
-  const lk = remoteLocks.get(it.name);
-  return lk && lk.peerId !== myPeerId ? lk : null;
+  for (const lk of remoteLocks.values()) {
+    if (lk.itemId === it.name && lk.peerId !== myPeerId && lk.editing) return lk;
+  }
+  return null;
 }
 
 function tintPeer(obj, hexColor) {
@@ -3352,12 +3419,31 @@ function tintPeer(obj, hexColor) {
     const base = m.userData.baseMat || (m.userData.baseMat = m.material);
     if (!m.userData[key]) {
       const c = base.clone();
-      if (c.color) c.color.lerp(col, 0.55);
-      if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = 0.25; }
+      if (c.color) c.color.lerp(col, 0.78);
+      if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = 0.36; }
       m.userData[key] = c;
     }
     m.material = m.userData[key];
   });
+}
+
+function restoreItemVisual(itemId) {
+  const it = items.get(itemId) || boardItems.get(itemId);
+  if (!it) return;
+  if (selected === it) { tint(it.obj, 2); return; }
+  const rs = selectedByOther(it);
+  if (rs) { tintPeer(it.obj, rs.color); return; }
+  if (hovered === it) { tint(it.obj, 1); return; }
+  tint(it.obj, 0);
+}
+
+function reapplyRemoteSelections() {
+  for (const lk of remoteLocks.values()) {
+    const it = items.get(lk.itemId) || boardItems.get(lk.itemId);
+    if (!it) continue;
+    if (selected !== it) tintPeer(it.obj, lk.color);
+    updateLockVisual(lk);
+  }
 }
 
 function makeCursor3D(peer) {
@@ -3366,10 +3452,8 @@ function makeCursor3D(peer) {
     new THREE.RingGeometry(0.085, 0.125, 24),
     new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide })
   );
-  const dot = new THREE.Mesh(
-    new THREE.CircleGeometry(0.085, 24),
-    new THREE.MeshBasicMaterial({ color: peer.color, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide })
-  );
+  const dotMat = new THREE.MeshBasicMaterial({ color: peer.color, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide });
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.085, 24), dotMat);
   ring.renderOrder = 34; dot.renderOrder = 35;
   const tagEl = document.createElement('div');
   tagEl.className = 'remote-cursor-tag';
@@ -3379,7 +3463,7 @@ function makeCursor3D(peer) {
   g.add(ring, dot, tag);
   g.visible = false;
   scene.add(g);
-  return { group: g, tagEl };
+  return { group: g, tagEl, dotMat };
 }
 
 function ensurePeer(data) {
@@ -3391,6 +3475,7 @@ function ensurePeer(data) {
       name: data.name || '成员',
       color: data.color || PEER_COLORS[0],
       editing: !!data.editing,
+      joinedAt: data.joinedAt || 0,
       cam: data.cam || null,
       targetPos: new THREE.Vector3(),
       curPos: new THREE.Vector3(),
@@ -3403,8 +3488,13 @@ function ensurePeer(data) {
     remotePeers.set(data.id, p);
   } else {
     if (data.name) { p.name = data.name; p.cursorObj.tagEl.textContent = data.name; }
-    if (data.color) { p.color = data.color; p.cursorObj.tagEl.style.background = data.color; }
+    if (data.color && p.color !== data.color) {
+      p.color = data.color;
+      p.cursorObj.tagEl.style.background = data.color;
+      p.cursorObj.dotMat.color.set(data.color);
+    }
     if (typeof data.editing === 'boolean') p.editing = data.editing;
+    if (data.joinedAt) p.joinedAt = data.joinedAt;
     if (data.cam) p.cam = data.cam;
     p.lastSeen = performance.now();
   }
@@ -3417,65 +3507,87 @@ function removePeer(peerId) {
     if (p.cursorObj) scene.remove(p.cursorObj.group);
     remotePeers.delete(peerId);
   }
-  for (const [itemId, lk] of [...remoteLocks.entries()]) {
-    if (lk.peerId === peerId) clearRemoteLock(itemId);
-  }
+  clearPeerLock(peerId);
   renderPresenceUI();
   redraw();
 }
 
-function clearRemoteLock(itemId) {
-  const lk = remoteLocks.get(itemId);
+function clearPeerLock(peerId) {
+  const lk = remoteLocks.get(peerId);
   if (!lk) return;
+  const oldItemId = lk.itemId;
   if (lk.badge) scene.remove(lk.badge);
-  remoteLocks.delete(itemId);
-  const it = items.get(itemId) || boardItems.get(itemId);
-  if (it) {
-    if (selected === it) tint(it.obj, 2);
-    else if (hovered === it) tint(it.obj, 1);
-    else tint(it.obj, 0);
-  }
+  if (lk.boxHelper) { scene.remove(lk.boxHelper); lk.boxHelper.dispose(); }
+  remoteLocks.delete(peerId);
+  restoreItemVisual(oldItemId);
   redraw();
 }
 
-function setRemoteLock(peerId, name, color, itemId, dragging) {
-  for (const [k, lk] of [...remoteLocks.entries()]) {
-    if (lk.peerId === peerId && k !== itemId) clearRemoteLock(k);
-  }
-  if (!itemId) return;
+function setRemoteLock(peerId, name, color, itemId, editing, dragging) {
+  const prev = remoteLocks.get(peerId);
+  if (!itemId) { clearPeerLock(peerId); return; }
   const it = items.get(itemId) || boardItems.get(itemId);
-  if (!it) return;
-  let lk = remoteLocks.get(itemId);
-  if (!lk || lk.peerId !== peerId) {
-    if (lk?.badge) scene.remove(lk.badge);
+  if (!it) { clearPeerLock(peerId); return; }
+
+  const prevItemId = prev?.itemId;
+  let lk = prev;
+  if (!lk) {
     const el = document.createElement('div');
     el.className = 'remote-lock-tag';
-    el.style.background = color;
     const badge = new CSS2DObject(el);
     scene.add(badge);
-    lk = { peerId, name, color, dragging: !!dragging, badge, el };
-    remoteLocks.set(itemId, lk);
+    const boxHelper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(color));
+    boxHelper.material.depthTest = false;
+    boxHelper.material.transparent = true;
+    boxHelper.material.opacity = 0.92;
+    boxHelper.renderOrder = 24;
+    boxHelper.visible = false;
+    scene.add(boxHelper);
+    lk = { peerId, itemId, name, color, editing: !!editing, dragging: !!dragging, badge, el, boxHelper };
+    remoteLocks.set(peerId, lk);
   }
-  lk.name = name; lk.color = color; lk.dragging = !!dragging;
+  lk.itemId = itemId;
+  lk.name = name;
+  lk.color = color;
+  lk.editing = !!editing;
+  lk.dragging = !!dragging;
   lk.el.style.background = color;
-  lk.el.textContent = `${name} ${dragging ? '正在移动' : '正在编辑'}`;
-  if (selected === it && uiMode === 'edit') select(null);
-  tintPeer(it.obj, color);
-  updateLockBadgePos(itemId, lk);
+  lk.el.style.zIndex = '90000';
+  lk.el.textContent = `${name} ${dragging ? '正在移动' : editing ? '正在编辑' : '正在查看'}`;
+  lk.boxHelper.material.color.set(color);
+
+  if (prevItemId && prevItemId !== itemId) restoreItemVisual(prevItemId);
+  if (selected === it && uiMode === 'edit' && editing) select(null);
+  if (selected !== it) tintPeer(it.obj, color);
+  updateLockVisual(lk);
   redraw();
 }
 
 const _lb = new THREE.Box3(), _lc = new THREE.Vector3();
-function updateLockBadgePos(itemId, lk) {
-  const it = items.get(itemId) || boardItems.get(itemId);
-  if (!it || !it.obj.visible || mode !== 'office') { lk.badge.visible = false; return; }
+function updateLockVisual(lk) {
+  const it = items.get(lk.itemId) || boardItems.get(lk.itemId);
+  if (!it || !it.obj.visible || mode !== 'office') {
+    lk.badge.visible = false;
+    lk.boxHelper.visible = false;
+    return;
+  }
   _lb.makeEmpty();
   if (it.kind === 'board') _lb.setFromObject(it.obj);
   else it.obj.traverse(m => { if (m.isMesh && !m.userData.board) _lb.expandByObject(m); });
-  if (_lb.isEmpty()) { lk.badge.visible = false; return; }
+  if (_lb.isEmpty()) {
+    lk.badge.visible = false;
+    lk.boxHelper.visible = false;
+    return;
+  }
   _lb.getCenter(_lc);
   lk.badge.position.set(_lc.x, _lb.max.y + 0.25, _lc.z);
   lk.badge.visible = true;
+  if (it.kind !== 'board') {
+    lk.boxHelper.box.copy(_lb).expandByScalar(0.025);
+    lk.boxHelper.visible = true;
+  } else {
+    lk.boxHelper.visible = false;
+  }
 }
 
 function flyToPeer(p) {
@@ -3498,7 +3610,7 @@ function flyToPeer(p) {
 
 function renderPresenceUI() {
   const all = [
-    { id: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', self: true },
+    { id: myPeerId, name: myDisplayName(), color: myColor, editing: uiMode === 'edit', self: true },
     ...[...remotePeers.values()].map(p => ({ ...p, self: false })),
   ];
   const dot = document.getElementById('live-dot');
@@ -3632,7 +3744,7 @@ const collab = (() => {
   let sb = null, channel = null, bc = null;
   let isCloud = false, passVerified = false, room = 'yifu-18f';
   let lastCursorSent = 0, lastDragSent = 0, lastCamSent = 0;
-  let curLockId = null, curLockDrag = false;
+  let curLockId = null, curLockEdit = false, curLockDrag = false;
   let infoTimers = new Map(), boardTimers = new Map();
   const curRay = new THREE.Raycaster(), curNdc = new THREE.Vector2();
 
@@ -3646,7 +3758,7 @@ const collab = (() => {
   };
 
   function sendMsg(payload) {
-    const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myAuth.color };
+    const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myColor };
     if (channel) {
       channel.send({ type: 'broadcast', event: 'msg', payload: msg }).catch(() => {});
     } else if (bc) {
@@ -3657,11 +3769,17 @@ const collab = (() => {
   function handleMsg(msg) {
     if (!msg || msg.peerId === myPeerId) return;
     if (msg.type === 'hello') {
-      ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color, editing: msg.editing, cam: msg.cam });
+      ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color, editing: msg.editing, joinedAt: msg.joinedAt, cam: msg.cam });
+      if (ensureUniqueMyColor()) syncPresence();
+      if (msg.sel !== undefined) setRemoteLock(msg.peerId, msg.name, msg.color, msg.sel, !!msg.selEdit, !!msg.dragging);
       renderPresenceUI();
       if (msg.needReply && bc) {
-        bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: false });
-        if (curLockId) bc.postMessage({ type: 'lock', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, itemId: curLockId, dragging: curLockDrag });
+        bc.postMessage({
+          type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myColor,
+          editing: uiMode === 'edit', joinedAt: myJoinedAt,
+          sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
+          cam: camSnapshot(), needReply: false,
+        });
       }
       return;
     }
@@ -3680,7 +3798,7 @@ const collab = (() => {
       return;
     }
     if (msg.type === 'lock') {
-      setRemoteLock(msg.peerId, msg.name, msg.color, msg.itemId, msg.dragging);
+      setRemoteLock(msg.peerId, msg.name, msg.color, msg.itemId, !!msg.editing, !!msg.dragging);
       return;
     }
     if (msg.type === 'drag') {
@@ -3690,8 +3808,8 @@ const collab = (() => {
       it.obj.position.x = msg.x; it.obj.position.z = msg.z;
       it.obj.quaternion.setFromAxisAngle(Y_AXIS, msg.r);
       it.obj.updateMatrixWorld(true);
-      const lk = remoteLocks.get(msg.itemId);
-      if (lk) updateLockBadgePos(msg.itemId, lk);
+      const lk = remoteLocks.get(msg.peerId);
+      if (lk) updateLockVisual(lk);
       shadowsDirty(); redraw();
       return;
     }
@@ -3702,8 +3820,8 @@ const collab = (() => {
       b.obj.position.fromArray(msg.p);
       b.obj.quaternion.fromArray(msg.q);
       setBoardSize(b, msg.w, msg.h);
-      const lk = remoteLocks.get(b.name);
-      if (lk) updateLockBadgePos(b.name, lk);
+      const lk = remoteLocks.get(msg.peerId);
+      if (lk) updateLockVisual(lk);
       redraw();
       return;
     }
@@ -3721,6 +3839,7 @@ const collab = (() => {
           it.obj.updateMatrixWorld(true);
         }
         refreshPickables(); renderTray(); updateCounts();
+        reapplyRemoteSelections();
         if (selected === it) { openBubble(it); placeBubble(); }
         shadowsDirty(); redraw();
       }
@@ -3741,6 +3860,7 @@ const collab = (() => {
       }
       const nb = createBoard(r);
       if (wasSel) select(nb);
+      reapplyRemoteSelections();
       redraw();
       return;
     }
@@ -3790,7 +3910,7 @@ const collab = (() => {
         applyLayout();
       }
 
-      // 2) 加入 Realtime 协作频道（在线列表 + 3D 光标 + 实时拖拽 + 防冲突锁）
+      // 2) 加入 Realtime 协作频道（在线列表 + 3D 光标 + 实时选中/拖拽 + 防冲突锁）
       channel = sb.channel('office:' + room, {
         config: { broadcast: { self: false }, presence: { key: myPeerId } },
       });
@@ -3800,11 +3920,14 @@ const collab = (() => {
         for (const [key, list] of Object.entries(st)) {
           if (key === myPeerId || !list?.length) continue;
           activeIds.add(key);
-          ensurePeer({ id: key, ...list[0] });
+          const m = list[0];
+          const p = ensurePeer({ id: key, ...m });
+          if (p) setRemoteLock(key, p.name, p.color, m.sel || null, !!m.selEdit, !!m.dragging);
         }
         for (const id of [...remotePeers.keys()]) {
           if (!activeIds.has(id)) removePeer(id);
         }
+        if (ensureUniqueMyColor()) syncPresence();
         renderPresenceUI();
       });
       channel.on('presence', { event: 'leave' }, ({ key }) => {
@@ -3829,9 +3952,15 @@ const collab = (() => {
     if ('BroadcastChannel' in window) {
       bc = new BroadcastChannel('yifu-office-local-' + room);
       bc.onmessage = e => handleMsg(e.data);
-      bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: true });
+      const sendHello = needReply => bc.postMessage({
+        type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myColor,
+        editing: uiMode === 'edit', joinedAt: myJoinedAt,
+        sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
+        cam: camSnapshot(), needReply,
+      });
+      sendHello(true);
       setInterval(() => {
-        if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: false });
+        if (bc) sendHello(false);
         const now = performance.now();
         for (const [id, p] of [...remotePeers.entries()]) {
           if (now - p.lastSeen > 12000) removePeer(id);
@@ -3843,7 +3972,11 @@ const collab = (() => {
   }
 
   async function syncPresence() {
-    const meta = { name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot() };
+    const meta = {
+      name: myDisplayName(), color: myColor, editing: uiMode === 'edit',
+      joinedAt: myJoinedAt, sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
+      cam: camSnapshot(),
+    };
     if (channel) await channel.track(meta).catch(() => {});
     else if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, ...meta, needReply: false });
   }
@@ -3885,9 +4018,11 @@ const collab = (() => {
   }
 
   function setLock(itemId, dragging = false) {
-    if (curLockId === itemId && curLockDrag === dragging) return;
-    curLockId = itemId; curLockDrag = dragging;
-    sendMsg({ type: 'lock', itemId, dragging });
+    const ed = uiMode === 'edit';
+    if (curLockId === itemId && curLockEdit === ed && curLockDrag === dragging) return;
+    curLockId = itemId; curLockEdit = ed; curLockDrag = dragging;
+    sendMsg({ type: 'lock', itemId, editing: ed, dragging });
+    syncPresence();
   }
 
   function broadcastDrag(it) {
@@ -3993,7 +4128,7 @@ const collab = (() => {
       const s = Math.max(0.45, Math.min(2.2, camera.position.distanceTo(p.curPos) * 0.055));
       p.cursorObj.group.scale.setScalar(s);
     }
-    for (const [id, lk] of remoteLocks.entries()) updateLockBadgePos(id, lk);
+    for (const lk of remoteLocks.values()) updateLockVisual(lk);
     return needRedraw;
   }
 
