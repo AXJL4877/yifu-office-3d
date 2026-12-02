@@ -769,9 +769,9 @@ controls.addEventListener('change', redraw);
 // 显示菜单里可切换预设、关掉（回到原来的白底），或上传自己的全景图（.hdr / .exr / .jpg，比如在办公室窗边拍的 360° 照片，只存本机）
 const ENV_KEY = 'yifu-office-env';
 const ENV_PRESETS = [
-  { id: 'canary_wharf', name: '白天 · 金融城写字楼', rot: 3.77, lift: 14, cut: [0.5, 4], light: { sun: 1, hemi: 1, color: '#fff3e2' } },
-  { id: 'sunset_jhbcentral', name: '黄昏 · 楼顶看 CBD', lift: 0, cut: [5, 8], light: { sun: 0.72, hemi: 0.85, color: '#ffd2a3' } },
-  { id: 'shanghai_bund', name: '夜景 · 外滩看陆家嘴', rot: 3.05, lift: 3, cut: [0.5, 4], light: { sun: 0.16, hemi: 0.55, color: '#aebdff' }, noSun: true },
+  { id: 'canary_wharf', name: '白天 · 金融城写字楼', rot: 3.77, lift: 27, cut: [20, 27], light: { sun: 1, hemi: 1, color: '#fff3e2' } },
+  { id: 'sunset_jhbcentral', name: '黄昏 · 楼顶看 CBD', lift: 8, cut: [24, 34], light: { sun: 0.72, hemi: 0.85, color: '#ffd2a3' } },
+  { id: 'shanghai_bund', name: '夜景 · 外滩看陆家嘴', rot: 3.05, lift: 14, cut: [8, 14], light: { sun: 0.16, hemi: 0.55, color: '#aebdff' }, noSun: true },
 ];
 const ENV_CUT_DEF = [0.5, 4];
 const ENV_LIGHT_DEF = { sun: 1, hemi: 1, color: '#fff3e2' };
@@ -792,52 +792,21 @@ const envSkyMat = new THREE.ShaderMaterial({
       float u = fract((atan(d.z, d.x) + rot) * 0.15915494 + 0.5);
       float v = clamp((e + lift * (1.0 - smoothstep(0.0, 1.22, e))) * 0.31830989 + 0.5, 0.0, 1.0);
       vec3 col = mix(texture2D(map, vec2(u, v)).rgb, haze, smoothstep(cut.x, cut.y, -e));
+      col = mix(col, haze * 0.82, smoothstep(0.17, 0.62, -e));   // 越朝正下方越融进朦胧的地面霾，避免俯视时露出空白
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 });
-const envGroundMat = new THREE.ShaderMaterial({
-  fog: false, toneMapped: false,
-  uniforms: { center: { value: new THREE.Vector2() }, near: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, fade: { value: new THREE.Vector2(220, 1500) } },
-  vertexShader: `varying vec2 vXZ;
-    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `uniform vec2 center, fade; uniform vec3 near, haze; varying vec2 vXZ;
-    void main() {
-      gl_FragColor = vec4(mix(near, haze, smoothstep(fade.x, fade.y, distance(vXZ, center))), 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-});
-
 function buildEnv(center, gy) {
+  // 全景球放在真实地面高度（办公室在塔楼 18F，球心比视点低约 71m），从窗口看出去地平线正好落在视平线上，俯角方向能看到实拍全景里下方的城市
   env.sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 64, 32), envSkyMat);
   env.sky.position.copy(center).setY(gy);
   env.sky.renderOrder = -10;
   env.sky.frustumCulled = false;
-  env.ground = new THREE.Mesh(new THREE.CircleGeometry(4600, 128).rotateX(-Math.PI / 2), envGroundMat);
-  env.ground.position.set(center.x, gy - 0.02, center.z);
-  envGroundMat.uniforms.center.value.set(center.x, center.z);
-  // 楼下的低层白模街区：全部低于 18F 视线，俯视 / 整栋大楼视角下有城市肌理，平视时地平线以上仍是真实全景；越远越融进雾色
-  const ts = towerBox.getSize(new THREE.Vector3()), R0 = Math.hypot(ts.x, ts.z) / 2 + 60, R1 = 1150, CELL = 48, ST = 14;
-  const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
-  const lots = [];
-  for (let gx = -R1; gx <= R1; gx += CELL) for (let gz = -R1; gz <= R1; gz += CELL) {
-    const r = Math.hypot(gx, gz);
-    if (r < R0 || r > R1 || hash(gx, gz) < 0.08) continue;
-    const split = hash(gz, gx) < 0.45, w = CELL - ST;
-    const parts = split ? [[-w / 4, w / 2 - 3], [w / 4, w / 2 - 3]] : [[0, w]];
-    for (const [ox, pw] of parts) {
-      const k = hash(gx + ox, gz * 1.7), h = 6 + Math.pow(k, 2.2) * 34 * (0.5 + 0.5 * Math.min(1, r / 500));
-      lots.push({ x: center.x + gx + ox, z: center.z + gz, w: pw * (0.82 + hash(gx, ox + gz) * 0.18), d: w * (0.7 + hash(gz, gx + ox) * 0.3), h, r });
-    }
-  }
-  const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial(), lots.length);
-  const m4 = new THREE.Matrix4();
-  lots.forEach((l, i) => { blocks.setMatrixAt(i, m4.makeScale(l.w, l.h, l.d).setPosition(l.x, gy, l.z)); blocks.setColorAt(i, new THREE.Color()); });
-  blocks.userData.lots = lots;
-  env.blocks = blocks;
-  for (const m of [env.sky, env.ground, blocks]) { m.raycast = () => {}; m.visible = false; scene.add(m); }
+  env.sky.raycast = () => {};
+  env.sky.visible = false;
+  scene.add(env.sky);
   env.ready = true;
   setEnv(envId);
 }
@@ -896,7 +865,7 @@ function finishEnv({ map, hdr, ldr, noSun = false, light = ENV_LIGHT_DEF, rot = 
   src.mapping = THREE.EquirectangularReflectionMapping;
   const envMap = pmrem.fromEquirectangular(src).texture;
   if (hdr && hdr !== map) hdr.dispose();
-  return { map, envMap, haze, near, ldr, az, rot, lift, cut, light, fog: new THREE.FogExp2(haze, 0.0005) };
+  return { map, envMap, haze, near, ldr, az, rot, lift, cut, light, fog: new THREE.FogExp2(haze, 0.00008) };
 }
 
 function loadEnvPreset(p) {
@@ -938,7 +907,7 @@ function disposeEnv(cur) {
 
 function applyEnvLook() {
   const cur = envId !== 'off' ? env.cur : null;
-  if (env.sky) env.sky.visible = env.ground.visible = env.blocks.visible = !!cur;
+  if (env.sky) env.sky.visible = !!cur;
   if (env.plain) env.plain.visible = !cur;
   scene.background = cur ? cur.haze : studioLook.bg;
   scene.fog = cur ? cur.fog : studioLook.fog;
@@ -955,16 +924,11 @@ function applyEnvLook() {
     envSkyMat.uniforms.lift.value = THREE.MathUtils.degToRad(cur.lift);
     envSkyMat.uniforms.cut.value.set(...cur.cut.map(THREE.MathUtils.degToRad));
     envSkyMat.uniforms.haze.value.copy(cur.haze);
-    envGroundMat.uniforms.haze.value.copy(cur.haze);
-    envGroundMat.uniforms.near.value.copy(cur.near);
     if (envSkyMat.toneMapped !== !cur.ldr) {
-      envSkyMat.toneMapped = envGroundMat.toneMapped = !cur.ldr;
-      envSkyMat.needsUpdate = envGroundMat.needsUpdate = true;
+      envSkyMat.toneMapped = !cur.ldr;
+      envSkyMat.needsUpdate = true;
     }
     GLASS.envMapRotation.set(0, rot, 0);
-    const bc = new THREE.Color('#e3e6ea').multiplyScalar(lt.sun < 0.5 ? 0.3 : 1), tc = new THREE.Color();
-    env.blocks.userData.lots.forEach((l, i) => env.blocks.setColorAt(i, tc.copy(bc).lerp(cur.haze, THREE.MathUtils.smoothstep(l.r, 120, 950))));
-    env.blocks.instanceColor.needsUpdate = true;
   }
   const glassEnv = cur ? cur.envMap : null;
   if (GLASS.envMap !== glassEnv) { GLASS.envMap = glassEnv; GLASS.needsUpdate = true; }
