@@ -355,6 +355,14 @@
   }
   .m-field input:focus { outline: 2px solid var(--pick); outline-offset: -1px; background: #fff; }
   .m-err { margin: 0; font-size: 12px; color: var(--danger); }
+  .skin-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+  .skin-grid button {
+    padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #f7f8fa; cursor: pointer; line-height: 0;
+  }
+  .skin-grid button:hover { background: #fff; border-color: #cbd2d9; }
+  .skin-grid button[aria-checked="true"] { background: #fff; border-color: var(--pick); box-shadow: 0 0 0 1.5px var(--pick); }
+  .skin-grid img { width: 100%; aspect-ratio: 1; image-rendering: pixelated; display: block; }
+  .modal-card .skin-credit { font-size: 10.5px; color: var(--muted); margin: -4px 0 0; }
   .m-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
   .m-acts button {
     font: 500 13px var(--font-text); border-radius: 7px; padding: 8px 14px; cursor: pointer;
@@ -471,7 +479,7 @@
         <div class="p-sec-title"><span id="presence-mode-txt">本机多标签实时同步</span><span id="presence-count">1 人在线</span></div>
         <div id="peer-list" class="peer-list"></div>
         <div class="p-foot">
-          <button id="btn-change-name" type="button">改昵称</button>
+          <button id="btn-change-name" type="button">昵称与形象</button>
           <button id="btn-cloud-cfg" type="button">☁️ 云端配置</button>
         </div>
       </section>
@@ -570,6 +578,11 @@
       <span>你的昵称（将显示在 3D 光标与在线列表中）</span>
       <input id="auth-name" type="text" maxlength="14" placeholder="例如：小陈 / Nero" required>
     </label>
+    <div class="m-field">
+      <span>你的形象（进入第一人称时，其他成员看到的人物）</span>
+      <div id="auth-skins" class="skin-grid" role="radiogroup" aria-label="选择形象"></div>
+    </div>
+    <p class="skin-credit">人物素材：Kenney Blocky Characters（CC0）</p>
     <label id="auth-pass-wrap" class="m-field">
       <span>团队编辑口令</span>
       <input id="auth-pass" type="password" maxlength="40" placeholder="请输入编辑口令">
@@ -656,7 +669,9 @@ scene.fog = new THREE.Fog(BG, 60, 200);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 2000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
+controls.dampingFactor = 0.085;
+controls.rotateSpeed = 0.85;
+controls.enableZoom = false;   // 缩放改由下方「平滑缩放到光标」接管
 controls.maxPolarAngle = Math.PI * 0.492;
 controls.minDistance = 0.45;
 controls.autoRotateSpeed = 0.45;
@@ -1029,8 +1044,10 @@ function goView(name, instant = false) {
   const camName = document.getElementById('cam-name');
   if (camName) camName.textContent = { axo: '轴测', top: '俯视', eye: '入口人视', tower: '整栋大楼' }[name] || '视角';
   if (instant || reduceMotion) {
+    zoomAnim.active = false;
     camera.position.copy(v.pos); controls.target.copy(v.target); controls.update(); tween = null; return;
   }
+  zoomAnim.active = false;
   tween = { t0: performance.now(), dur: 1050, p0: camera.position.clone(), q0: controls.target.clone(), p1: v.pos, q1: v.target };
 }
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -1301,13 +1318,69 @@ function resolveMoveWithSlide(it, tx, tz, r, otherOBBs, lastValid) {
   return { x: tx, z: tz, ok: false };
 }
 
+// ---------- 平滑缩放：滚轮 / 触控板捏合以光标所指位置为中心，指数缓动到目标距离 ----------
+const zoomAnim = { goal: 0, anchor: new THREE.Vector3(), active: false, lastWheel: 0, lastX: -1, lastY: -1 };
+const zoomRay = new THREE.Raycaster();
+function zoomAnchorAt(clientX, clientY) {
+  const r = renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  zoomRay.setFromCamera(v, camera);
+  const objs = mode === 'office' ? [...pickRoots, ...occluders] : [];
+  const hit = objs.length ? zoomRay.intersectObjects(objs, true)[0] : null;
+  if (hit) return hit.point.clone();
+  const pl = new THREE.Plane(Y_AXIS, -controls.target.y);
+  const p = zoomRay.ray.intersectPlane(pl, new THREE.Vector3());
+  if (p && p.distanceTo(camera.position) < camera.position.distanceTo(controls.target) * 6) return p;
+  return controls.target.clone();
+}
+renderer.domElement.addEventListener('wheel', e => {
+  if (fp.active || !controls.enabled) return;
+  e.preventDefault();
+  tween = null;
+  let dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  dy = THREE.MathUtils.clamp(dy, -240, 240);
+  const k = Math.exp(dy * (e.ctrlKey ? 0.0095 : 0.0016));    // ctrlKey = 触控板捏合，增量更小需放大
+  const now = performance.now();
+  const cur = camera.position.distanceTo(controls.target);
+  // 一次连续滚动只取一次锚点；光标移动明显或停顿后重新取
+  if (!zoomAnim.active || now - zoomAnim.lastWheel > 220 || Math.hypot(e.clientX - zoomAnim.lastX, e.clientY - zoomAnim.lastY) > 10) {
+    zoomAnim.anchor.copy(zoomAnchorAt(e.clientX, e.clientY));
+    zoomAnim.goal = cur;
+    zoomAnim.lastX = e.clientX; zoomAnim.lastY = e.clientY;
+  }
+  zoomAnim.lastWheel = now;
+  zoomAnim.goal = THREE.MathUtils.clamp(zoomAnim.goal * k, controls.minDistance, controls.maxDistance);
+  zoomAnim.active = true;
+  redraw();
+}, { passive: false });
+let zoomLastT = 0;
+function tickZoom(now) {
+  if (!zoomAnim.active) { zoomLastT = now; return false; }
+  const dt = Math.min(0.05, Math.max(0.001, (now - (zoomLastT || now)) / 1000)) || 0.016;
+  zoomLastT = now;
+  const d = camera.position.distanceTo(controls.target);
+  if (d < 1e-4) { zoomAnim.active = false; return false; }
+  let nd = d + (zoomAnim.goal - d) * (1 - Math.exp(-13 * dt));
+  if (Math.abs(zoomAnim.goal - nd) < d * 0.0015) { nd = zoomAnim.goal; zoomAnim.active = false; }
+  const f = nd / d;
+  // 以锚点为中心等比缩放相机与目标点：光标下的位置保持不动
+  const A = zoomAnim.anchor;
+  camera.position.sub(A).multiplyScalar(f).add(A);
+  controls.target.sub(A).multiplyScalar(f).add(A);
+  return true;
+}
+
 // ---------- 镜头防穿墙 / 防穿地（不污染 OrbitControls 轨道半径） ----------
 const camRay = new THREE.Raycaster();
 let camSaved = null;
 const CAM_RADIUS = 0.18;
+const camAdj = new THREE.Vector3();      // 当前显示用的避让偏移（平滑过渡，避免镜头瞬间弹跳）
+let camAdjT = 0;
 
-function applyCameraCollision() {
-  if (tween || mode !== 'office') return;
+function applyCameraCollision(now = performance.now()) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - (camAdjT || now)) / 1000)) || 0.016;
+  camAdjT = now;
+  if (tween || mode !== 'office') { camAdj.set(0, 0, 0); return false; }
   let dirtyCam = false;
   if (controls.target.y < 0.05) { controls.target.y = 0.05; dirtyCam = true; }
   if (controls.target.y > 2.85) { controls.target.y = 2.85; dirtyCam = true; }
@@ -1336,10 +1409,17 @@ function applyCameraCollision() {
       if (m) { rp.x += m.x; rp.z += m.z; eyeOBB.cx = rp.x; eyeOBB.cz = rp.z; }
     }
   }
-  if (rp.distanceToSquared(camera.position) > 1e-6 || dirtyCam) {
+  // 平滑：需要往里收（防穿墙）时快速跟上，放开时柔和回弹
+  const want = rp.sub(camera.position);
+  const inward = want.lengthSq() > camAdj.lengthSq();
+  camAdj.lerp(want, 1 - Math.exp(-(inward ? 30 : 9) * dt));
+  if (camAdj.distanceToSquared(want) < 1e-6) camAdj.copy(want);
+  const settling = camAdj.distanceToSquared(want) > 1e-6;
+  if (camAdj.lengthSq() > 1e-8 || dirtyCam) {
     camSaved = camera.position.clone();
-    camera.position.copy(rp);
+    camera.position.add(camAdj);
   }
+  return settling;
 }
 
 // ================= 布局编辑核心 =================
@@ -3824,6 +3904,15 @@ function loadAuth() {
 function saveAuth(a) {
   try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch { /* ignore */ }
 }
+// 人物形象（Kenney Blocky Characters，CC0）：18 套皮肤 a–r，未选择时随机分配一套并记住
+const AV_SKINS = 'abcdefghijklmnopqr'.split('');
+function mySkin() {
+  if (!AV_SKINS.includes(myAuth.skin)) {
+    myAuth.skin = AV_SKINS[Math.floor(Math.random() * AV_SKINS.length)];
+    saveAuth(myAuth);
+  }
+  return myAuth.skin;
+}
 function getCloudConfig() {
   const fileCfg = window.OFFICE_CLOUD || {};
   if (fileCfg.supabaseUrl && fileCfg.supabaseAnonKey) {
@@ -3997,7 +4086,82 @@ const AV_SKIN = new THREE.MeshStandardMaterial({ color: 0xf1ede6, roughness: 0.5
 const AV_VISOR = new THREE.MeshBasicMaterial({ color: 0x1c2530 });
 const AV_BLOB = new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.16, depthWrite: false });
 const _avV = new THREE.Vector3();
+const AV_HEIGHT = 1.78;
+let avKit = null, avKitState = 'idle';   // idle | loading | ready | failed
+function loadAvatarKit() {
+  if (avKitState !== 'idle') return;
+  avKitState = 'loading';
+  new GLTFLoader().loadAsync('avatars/character.glb').then(gltf => {
+    const src = gltf.scene;
+    src.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(src);
+    const clips = {};
+    for (const c of gltf.animations) clips[c.name] = c;
+    let baseMat = null;
+    src.traverse(o => { if (o.isMesh && !baseMat) baseMat = o.material; });
+    if (baseMat?.map) baseMat.map.magFilter = THREE.NearestFilter;
+    avKit = { src, scale: AV_HEIGHT / (box.max.y - box.min.y), minY: box.min.y, clips, baseMat, tex: { a: baseMat?.map } };
+    avKitState = 'ready';
+    redraw();
+  }).catch(err => {
+    console.warn('人物模型载入失败，改用简易人物', err);
+    avKitState = 'failed';
+    redraw();
+  });
+}
+function avSkinTexture(k) {
+  if (!AV_SKINS.includes(k)) k = 'a';
+  if (!avKit.tex[k]) {
+    const t = new THREE.TextureLoader().load(`avatars/Textures/texture-${k}.png`, () => redraw());
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;   // 模型 UV 超出 0–1，必须平铺（与 GLB 自带贴图的采样器一致）
+    t.magFilter = THREE.NearestFilter;
+    avKit.tex[k] = t;
+  }
+  return avKit.tex[k];
+}
+function makeBlockyAvatar(peer) {
+  const g = new THREE.Group();
+  g.name = 'Avatar_' + peer.id;
+  const model = avKit.src.clone(true);
+  model.scale.setScalar(avKit.scale);
+  model.position.y = -avKit.minY * avKit.scale;
+  model.rotation.y = Math.PI;                 // 模型正面朝 +Z，转成与第一人称一致的 -Z 朝向
+  const mat = avKit.baseMat.clone();
+  mat.map = avSkinTexture(peer.skin);
+  model.traverse(o => { if (o.isMesh) { o.material = mat; o.raycast = () => {}; } });
+  g.add(model);
+  const mixer = new THREE.AnimationMixer(model);
+  const acts = {};
+  for (const n of ['idle', 'walk', 'sprint']) {
+    if (!avKit.clips[n]) continue;
+    acts[n] = mixer.clipAction(avKit.clips[n]);
+    acts[n].enabled = true;
+  }
+  const cur = acts.idle ? 'idle' : null;
+  if (cur) acts[cur].play();
+  const blob = new THREE.Mesh(AV_GEO.blob, AV_BLOB);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.renderOrder = 2;
+  blob.raycast = () => {};
+  g.add(blob);
+  const tagEl = document.createElement('div');
+  tagEl.className = 'remote-avatar-tag';
+  tagEl.dataset.peer = peer.id;
+  tagEl.style.background = peer.color;
+  tagEl.textContent = peer.name;
+  const tag = new CSS2DObject(tagEl);
+  tag.position.y = AV_HEIGHT + 0.2;
+  g.add(tag);
+  g.visible = false; tag.visible = false;
+  scene.add(g);
+  return {
+    blocky: true, group: g, model, mixer, acts, cur, head: model.getObjectByName('head'),
+    mat, skin: peer.skin, tag, tagEl, yaw: 0, spd: 0, last: 0, color: peer.color,
+  };
+}
 function makeAvatar(peer) {
+  if (avKitState === 'ready') return makeBlockyAvatar(peer);
   const col = new THREE.Color(peer.color);
   const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.04 });
   const limbMat = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.6), roughness: 0.6 });
@@ -4051,7 +4215,8 @@ function disposeAvatar(p) {
   if (!A) return;
   A.tag.removeFromParent(); A.tagEl.remove();
   A.group.removeFromParent();
-  A.bodyMat.dispose(); A.limbMat.dispose();
+  if (A.blocky) { A.mixer.stopAllAction(); A.mat.dispose(); }
+  else { A.bodyMat.dispose(); A.limbMat.dispose(); }
   p.avatar = null;
 }
 function updateAvatar(p, now) {
@@ -4062,13 +4227,24 @@ function updateAvatar(p, now) {
     if (A && A.group.visible) { A.group.visible = false; A.tag.visible = false; return true; }
     return false;
   }
-  if (!A) p.avatar = makeAvatar(p);
+  // 方块人素材：载入中先不显示（避免简易人物闪一下），载入失败则用简易人物
+  if (avKitState === 'idle') loadAvatarKit();
+  if (avKitState === 'loading') return false;
+  if (A && !A.blocky && avKitState === 'ready') disposeAvatar(p);
+  if (!p.avatar) p.avatar = makeAvatar(p);
   const av = p.avatar;
   if (av.color !== p.color) {
     av.color = p.color;
-    av.bodyMat.color.set(p.color);
-    av.limbMat.color.set(p.color).multiplyScalar(0.6);
+    if (!av.blocky) {
+      av.bodyMat.color.set(p.color);
+      av.limbMat.color.set(p.color).multiplyScalar(0.6);
+    }
     av.tagEl.style.background = p.color;
+  }
+  if (av.blocky && p.skin && av.skin !== p.skin) {
+    av.skin = p.skin;
+    av.mat.map = avSkinTexture(p.skin);
+    av.mat.needsUpdate = true;
   }
   if (av.tagEl.textContent !== p.name) av.tagEl.textContent = p.name;
   const dt = av.last ? Math.min(0.05, (now - av.last) / 1000) : 0.016;
@@ -4087,6 +4263,22 @@ function updateAvatar(p, now) {
   av.yaw += dy * k;
   av.group.rotation.y = av.yaw;
   av.spd += ((s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
+  if (av.blocky) {
+    const want = av.spd > 3.9 ? 'sprint' : av.spd > 0.3 ? 'walk' : 'idle';
+    const next = av.acts[want] ? want : av.cur;
+    if (next && next !== av.cur) {
+      const a = av.acts[next];
+      a.reset().play();
+      if (av.cur) a.crossFadeFrom(av.acts[av.cur], 0.22, false);
+      av.cur = next;
+    }
+    if (av.acts.walk) av.acts.walk.timeScale = THREE.MathUtils.clamp(av.spd / FP_WALK, 0.55, 1.5);
+    if (av.acts.sprint) av.acts.sprint.timeScale = s.air ? 0.35 : THREE.MathUtils.clamp(av.spd / FP_RUN, 0.7, 1.3);
+    if (av.head) av.head.quaternion.identity();
+    av.mixer.update(dt);
+    if (av.head) av.head.rotateX(-THREE.MathUtils.clamp((s.pitch || 0) * 0.6, -0.5, 0.5));
+    return true;
+  }
   const walk = Math.min(1, av.spd / 2.4);
   av.phase += dt * (3.2 + av.spd * 1.9);
   const sw = Math.sin(av.phase) * (0.35 + 0.35 * Math.min(1, av.spd / 5)) * walk;
@@ -4128,6 +4320,7 @@ function ensurePeer(data) {
       editing: !!data.editing,
       joinedAt: data.joinedAt || 0,
       cam: data.cam || null,
+      skin: data.skin || null,
       targetPos: new THREE.Vector3(),
       curPos: new THREE.Vector3(),
       hasCursor: false,
@@ -4147,6 +4340,7 @@ function ensurePeer(data) {
     if (typeof data.editing === 'boolean') p.editing = data.editing;
     if (data.joinedAt) p.joinedAt = data.joinedAt;
     if (data.cam) p.cam = data.cam;
+    if (data.skin) p.skin = data.skin;
     p.lastSeen = performance.now();
   }
   return p;
@@ -4308,12 +4502,32 @@ const authErr = document.getElementById('auth-err');
 const authSubmit = document.getElementById('auth-submit');
 let authResolver = null;
 let authOnlyName = false;
+let authSkinSel = null;
+const authSkins = document.getElementById('auth-skins');
+function renderSkinPicker() {
+  authSkinSel = mySkin();
+  authSkins.replaceChildren(...AV_SKINS.map(k => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(k === authSkinSel));
+    b.title = '形象 ' + k.toUpperCase();
+    b.innerHTML = `<img alt="" src="avatars/previews/character-${k}.png">`;
+    b.onclick = () => {
+      authSkinSel = k;
+      for (const x of authSkins.children) x.setAttribute('aria-checked', String(x === b));
+    };
+    return b;
+  }));
+}
 
 function openAuthDialog(onlyName = false) {
   authOnlyName = onlyName;
-  document.getElementById('auth-title').textContent = onlyName ? '设置协作昵称' : '进入团队协作编辑';
+  renderSkinPicker();
+  authSubmit.textContent = onlyName ? '保存' : '确认进入';
+  document.getElementById('auth-title').textContent = onlyName ? '昵称与形象' : '进入团队协作编辑';
   document.getElementById('auth-desc').textContent = onlyName
-    ? '设置后将实时显示在你的 3D 光标与在线成员列表中。'
+    ? '昵称显示在 3D 光标与在线列表中；形象是你进入第一人称时，其他成员看到的人物。'
     : '输入你的昵称和团队编辑口令，验证通过后本浏览器将自动记住。';
   authPassWrap.hidden = onlyName || !collab.isCloud;
   authPass.required = !onlyName && collab.isCloud;
@@ -4348,6 +4562,7 @@ authForm.onsubmit = async e => {
     myAuth.pass = pass;
   }
   myAuth.name = name;
+  if (authSkinSel) myAuth.skin = authSkinSel;
   saveAuth(myAuth);
   authModal.hidden = true;
   collab.syncPresence();
@@ -4439,7 +4654,7 @@ const collab = (() => {
   }
 
   function sendMsg(payload) {
-    const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myColor };
+    const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myColor, skin: mySkin() };
     if (channel) {
       channel.send({ type: 'broadcast', event: 'msg', payload: msg }).catch(() => {});
     } else if (bc) {
@@ -4483,6 +4698,7 @@ const collab = (() => {
     if (msg.type === 'av') {
       if (!peer) return;
       peer.avOn = true;
+      if (msg.skin) peer.skin = msg.skin;
       peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, at: performance.now() };
       redraw();
       return;
@@ -4722,7 +4938,7 @@ const collab = (() => {
     const meta = {
       name: myDisplayName(), color: myColor, editing: uiMode === 'edit',
       joinedAt: myJoinedAt, sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
-      cam: camSnapshot(), ...fpPresence(),
+      cam: camSnapshot(), skin: mySkin(), ...fpPresence(),
     };
     if (channel) await channel.track(meta).catch(() => {});
     else if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, ...meta, needReply: false });
@@ -5401,6 +5617,7 @@ renderer.setAnimationLoop(now => {
       if (k >= 1) tween = null;
       dirty = true;
     }
+    if (tickZoom(now)) dirty = true;
     if (controls.update()) dirty = true;
   }
   if (collab.tickPeers(now)) dirty = true;
@@ -5424,7 +5641,7 @@ renderer.setAnimationLoop(now => {
   if (!dirty) return;
   dirty = false;
 
-  if (!fp.active) applyCameraCollision();
+  if (!fp.active && applyCameraCollision(now)) dirty = true;
 
   const showLamps = camera.position.y < 2.9;
   if (lamps.length && lamps[0].visible !== showLamps) for (const l of lamps) l.visible = showLamps;
