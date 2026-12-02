@@ -6,6 +6,7 @@
 
 - `index.html`：three.js 查看器与多媒体画板 / 碰撞防穿模 / 多人实时协作前端
 - `office.glb` / `office-glb.txt`：模型文件（由 Blender 导出）
+- `env/`：窗外实景全景（[Poly Haven](https://polyhaven.com/hdris) CC0）：每套 1K `.hdr` 用于光照与玻璃反射，6K / 4K `.jpg` 作窗外背景；可在「显示 → 窗外实景」切换，或上传自己的 2:1 全景图（只存本机）
 - `cloud-config.js`：云端多人协作配置（填好后全员生效）
 - `supabase-setup.sql`：Supabase 数据库、口令校验 RPC 与画板媒体存储桶一键初始化 SQL
 

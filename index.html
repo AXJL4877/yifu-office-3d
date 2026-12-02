@@ -149,6 +149,8 @@
   }
   .menu-pop button:hover { background: rgba(28, 37, 48, 0.06); }
   .menu-pop .m-sep { height: 1px; background: var(--line); margin: 3px 4px; }
+  .menu-pop .m-label { font: 500 11px/1 var(--font-text); color: var(--muted); padding: 6px 10px 3px; }
+  .menu-pop .env-opts { display: grid; gap: 2px; }
   .sw {
     width: 28px; height: 16px; border-radius: 999px; background: #cbd2d9; position: relative; transition: background .15s; flex: none;
   }
@@ -542,13 +544,17 @@
       <div id="view-pop" class="menu-pop" hidden>
         <button id="t-tags" type="button" role="menuitemcheckbox" aria-checked="true"><span>区域标签</span><i class="sw"></i></button>
         <button id="t-spin" type="button" role="menuitemcheckbox" aria-checked="false"><span>自动旋转</span><i class="sw"></i></button>
-        <button id="t-mars" type="button" role="menuitemcheckbox" aria-checked="true"><span>窗外火星</span><i class="sw"></i></button>
+        <div class="m-sep"></div>
+        <div class="m-label">窗外实景</div>
+        <div class="env-opts menu-pick" role="group" aria-label="窗外实景"></div>
       </div>
       <!-- 编辑态：更多设置与导入导出弹出层 -->
       <div id="edit-pop" class="menu-pop" hidden>
         <button id="t-grid" type="button" role="menuitemcheckbox" aria-checked="true"><span>网格与对齐吸附</span><i class="sw"></i></button>
         <button id="t-tags-2" type="button" role="menuitemcheckbox" aria-checked="true"><span>显示区域标签</span><i class="sw"></i></button>
-        <button id="t-mars-2" type="button" role="menuitemcheckbox" aria-checked="true"><span>窗外火星</span><i class="sw"></i></button>
+        <div class="m-sep"></div>
+        <div class="m-label">窗外实景</div>
+        <div class="env-opts menu-pick" role="group" aria-label="窗外实景"></div>
         <div class="m-sep"></div>
         <button id="lay-export" type="button"><span>导出布局 (.json)</span></button>
         <button id="lay-import" type="button"><span>导入布局…</span></button>
@@ -610,6 +616,7 @@
 <input id="lay-file" type="file" accept=".json,application/json" hidden>
 <input id="board-file" type="file" accept="image/*,video/*,.gif,.pdf,application/pdf" hidden>
 <input id="model-file" type="file" accept=".glb,.gltf,.obj,.stl,.fbx" hidden>
+<input id="env-file" type="file" accept=".hdr,.exr,.jpg,.jpeg,.png,.webp" hidden>
 
 <!-- 编辑口令与昵称弹窗 -->
 <div id="auth-modal" class="modal-mask" hidden>
@@ -755,205 +762,279 @@ let dirty = true;
 const redraw = () => { dirty = true; };
 controls.addEventListener('change', redraw);
 
-// ================= 窗外环境：火星（程序生成，无外部素材）=================
-// 奶油橙色天空 + 太阳周围的蓝色光晕（火星日落特征）+ 火卫一 / 火卫二；地面是沙丘平原，远处层叠台地山脉、巨型陨石坑和盾状火山，沙尘雾气拉开纵深
-// 可在设置菜单「窗外火星」里关掉，回到原来的简洁白底
-const MARS_KEY = 'yifu-office-mars';
-let marsOn = (() => { try { return localStorage.getItem(MARS_KEY) !== '0'; } catch { return true; } })();
-const MARS_HAZE = new THREE.Color('#d7a27a');
+// ================= 窗外实景：真实城市写字楼 HDR 全景（Poly Haven，CC0 可商用）=================
+// 每套预设 = 1K .hdr（真实光照：玻璃幕墙反射 + 自动找出太阳方位并与场景主光对齐）+ 6K / 4K 全景 JPG（窗外清晰背景，触屏设备用 4K）
+// 全景地平线以下是拍摄点脚下的街面或楼顶，从 18F 看会穿帮：背景在地平线下渐隐成地平线雾色（cut：开始 / 完全渐隐的俯角），楼下大地面由近处浅灰渐变到同一雾色，两者无缝衔接
+// 没有明显太阳的全景用 rot（弧度）把主景转到入口人视的方向；街面拍的全景用 lift 把视点「抬高」：视平线对上照片里高出若干度的楼体，街面那段落到地平线以下融进雾里（越靠天顶抬得越少，天空不变形）
+// 显示菜单里可切换预设、关掉（回到原来的白底），或上传自己的全景图（.hdr / .exr / .jpg，比如在办公室窗边拍的 360° 照片，只存本机）
+const ENV_KEY = 'yifu-office-env';
+const ENV_PRESETS = [
+  { id: 'canary_wharf', name: '白天 · 金融城写字楼', rot: 3.77, lift: 14, cut: [0.5, 4], light: { sun: 1, hemi: 1, color: '#fff3e2' } },
+  { id: 'sunset_jhbcentral', name: '黄昏 · 楼顶看 CBD', lift: 0, cut: [5, 8], light: { sun: 0.72, hemi: 0.85, color: '#ffd2a3' } },
+  { id: 'shanghai_bund', name: '夜景 · 外滩看陆家嘴', rot: 3.05, lift: 3, cut: [0.5, 4], light: { sun: 0.16, hemi: 0.55, color: '#aebdff' }, noSun: true },
+];
+const ENV_CUT_DEF = [0.5, 4];
+const ENV_LIGHT_DEF = { sun: 1, hemi: 1, color: '#fff3e2' };
+const ENV_BIG = renderer.capabilities.maxTextureSize >= 8192 && !touchOnly;
+let envId = (() => { try { return localStorage.getItem(ENV_KEY) || ENV_PRESETS[0].id; } catch { return ENV_PRESETS[0].id; } })();
 const studioLook = { bg: BG, fog: scene.fog };
-const marsFog = new THREE.FogExp2(MARS_HAZE, 0.00026);
-const mars = { group: null, plain: null };
+const env = { ready: false, sky: null, ground: null, plain: null, sunAz: 0, cur: null, seq: 0, cache: new Map(), custom: null, customName: '' };
 
-function marsHash(x, z) {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function marsNoise(x, z) {
-  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
-  const a = marsHash(ix, iz), b = marsHash(ix + 1, iz), c = marsHash(ix, iz + 1), d = marsHash(ix + 1, iz + 1);
-  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-}
-function marsFbm(x, z, oct) {
-  let v = 0, a = 0.5, f = 1, n = 0;
-  for (let i = 0; i < oct; i++) { v += a * marsNoise(x * f + i * 17.3, z * f - i * 9.1); n += a; a *= 0.5; f *= 2.03; }
-  return v / n;
-}
-function marsRidge(x, z, oct) {
-  let v = 0, a = 0.5, f = 1, n = 0;
-  for (let i = 0; i < oct; i++) { const r = 1 - Math.abs(marsNoise(x * f + i * 5.7, z * f + i * 3.3) * 2 - 1); v += a * r * r; n += a; a *= 0.5; f *= 2.1; }
-  return v / n;
-}
-const marsSmooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const envSkyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+  uniforms: { map: { value: null }, rot: { value: 0 }, lift: { value: 0 }, haze: { value: new THREE.Color() }, cut: { value: new THREE.Vector2(0.008, 0.07) } },
+  vertexShader: `varying vec3 vDir;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D map; uniform float rot, lift; uniform vec3 haze; uniform vec2 cut; varying vec3 vDir;
+    void main() {
+      vec3 d = normalize(vDir);
+      float e = asin(clamp(d.y, -1.0, 1.0));
+      float u = fract((atan(d.z, d.x) + rot) * 0.15915494 + 0.5);
+      float v = clamp((e + lift * (1.0 - smoothstep(0.0, 1.22, e))) * 0.31830989 + 0.5, 0.0, 1.0);
+      vec3 col = mix(texture2D(map, vec2(u, v)).rgb, haze, smoothstep(cut.x, cut.y, -e));
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+const envGroundMat = new THREE.ShaderMaterial({
+  fog: false, toneMapped: false,
+  uniforms: { center: { value: new THREE.Vector2() }, near: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, fade: { value: new THREE.Vector2(220, 1500) } },
+  vertexShader: `varying vec2 vXZ;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform vec2 center, fade; uniform vec3 near, haze; varying vec2 vXZ;
+    void main() {
+      gl_FragColor = vec4(mix(near, haze, smoothstep(fade.x, fade.y, distance(vXZ, center))), 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
 
-function buildMars(center, gy, sunDir) {
-  const g = new THREE.Group();
-  g.name = 'Mars';
-  const RMAX = 3400;
-  // 地标：陨石坑与盾状火山放在大楼的两个窗景方向
-  const crater = { x: Math.cos(2.4) * 1000, z: Math.sin(2.4) * 1000, r: 320 };
-  const volc = { x: Math.cos(-0.5) * 2700, z: Math.sin(-0.5) * 2700, r: 1150 };
-  const height = (x, z) => {
-    const r = Math.hypot(x, z);
-    let h = (marsFbm(x / 70, z / 70, 4) - 0.45) * 7 * marsSmooth(70, 220, r);                     // 楼脚下的沙丘
-    const m = marsSmooth(1000, 2100, r);
-    if (m > 0) {
-      let mt = Math.pow(marsRidge(x / 700, z / 700, 5), 1.8) * 330;
-      mt = mt * 0.4 + Math.floor(mt / 60) * 60 * 0.6;                                              // 台地层理
-      h += mt * m;
+function buildEnv(center, gy) {
+  env.sky = new THREE.Mesh(new THREE.SphereGeometry(4000, 64, 32), envSkyMat);
+  env.sky.position.copy(center).setY(gy);
+  env.sky.renderOrder = -10;
+  env.sky.frustumCulled = false;
+  env.ground = new THREE.Mesh(new THREE.CircleGeometry(4600, 128).rotateX(-Math.PI / 2), envGroundMat);
+  env.ground.position.set(center.x, gy - 0.02, center.z);
+  envGroundMat.uniforms.center.value.set(center.x, center.z);
+  // 楼下的低层白模街区：全部低于 18F 视线，俯视 / 整栋大楼视角下有城市肌理，平视时地平线以上仍是真实全景；越远越融进雾色
+  const ts = towerBox.getSize(new THREE.Vector3()), R0 = Math.hypot(ts.x, ts.z) / 2 + 60, R1 = 1150, CELL = 48, ST = 14;
+  const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const lots = [];
+  for (let gx = -R1; gx <= R1; gx += CELL) for (let gz = -R1; gz <= R1; gz += CELL) {
+    const r = Math.hypot(gx, gz);
+    if (r < R0 || r > R1 || hash(gx, gz) < 0.08) continue;
+    const split = hash(gz, gx) < 0.45, w = CELL - ST;
+    const parts = split ? [[-w / 4, w / 2 - 3], [w / 4, w / 2 - 3]] : [[0, w]];
+    for (const [ox, pw] of parts) {
+      const k = hash(gx + ox, gz * 1.7), h = 6 + Math.pow(k, 2.2) * 34 * (0.5 + 0.5 * Math.min(1, r / 500));
+      lots.push({ x: center.x + gx + ox, z: center.z + gz, w: pw * (0.82 + hash(gx, ox + gz) * 0.18), d: w * (0.7 + hash(gz, gx + ox) * 0.3), h, r });
     }
-    const dc = Math.hypot(x - crater.x, z - crater.z) / crater.r;                                 // 陨石坑：碗底 + 隆起的坑缘
-    if (dc < 1) h = h * dc + ((dc * dc - 1) * 95 + 70 * Math.pow(dc, 6)) ;
-    else if (dc < 2) h += 70 * Math.exp(-(dc - 1) * 5);
-    const dv = Math.hypot(x - volc.x, z - volc.z) / volc.r;                                       // 盾状火山：宽缓坡 + 顶部破火山口
-    if (dv < 1) {
-      let v = Math.pow(1 - dv, 1.35) * 560;
-      if (dv < 0.07) v -= (1 - dv / 0.07) * 70;
-      h = Math.max(h, v + (marsFbm(x / 90, z / 90, 3) - 0.5) * 14);
-    }
-    h += (marsFbm(x / 260, z / 260, 4) - 0.5) * 26 * marsSmooth(250, 700, r);                  // 中景起伏的丘陵
-    h += marsSmooth(RMAX * 0.82, RMAX, r) * 160;                                                  // 外圈抬高，看不到地形边缘
-    return h;
+  }
+  const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial(), lots.length);
+  const m4 = new THREE.Matrix4();
+  lots.forEach((l, i) => { blocks.setMatrixAt(i, m4.makeScale(l.w, l.h, l.d).setPosition(l.x, gy, l.z)); blocks.setColorAt(i, new THREE.Color()); });
+  blocks.userData.lots = lots;
+  env.blocks = blocks;
+  for (const m of [env.sky, env.ground, blocks]) { m.raycast = () => {}; m.visible = false; scene.add(m); }
+  env.ready = true;
+  setEnv(envId);
+}
+
+// 全景图某个仰角带（度）的平均颜色（线性），px(x, y, W, H) 取第 x 列、第 y 行（y=0 为天顶）的线性 RGB
+function envBandAvg(px, W, H, e0, e1) {
+  const y0 = Math.round((0.5 - e1 / 180) * H), y1 = Math.round((0.5 - e0 / 180) * H);
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let y = y0; y <= y1; y++) for (let x = 0; x < W; x++) { const p = px(x, y, W, H); r += p[0]; g += p[1]; b += p[2]; n++; }
+  return new THREE.Color(r / n, g / n, b / n);
+}
+function envImageSampler(img) {
+  const W = 512, H = 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data;
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return (x, y, w, h) => { const i = (Math.floor(y * H / h) * W + Math.floor(x * W / w)) * 4; return [lin(d[i]), lin(d[i + 1]), lin(d[i + 2])]; };
+}
+function envHdrSampler(tex) {
+  const { data, width: w, height: h } = tex.image, ch = data.length / (w * h);
+  const f = data instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat : v => v;
+  return (x, y, W, H) => {
+    let row = Math.min(h - 1, Math.floor(y * h / H));
+    if (!tex.flipY) row = h - 1 - row;   // EXRLoader 的数据自下而上
+    const i = (row * w + Math.min(w - 1, Math.floor(x * w / W))) * ch;
+    return [f(data[i]), f(data[i + 1]), f(data[i + 2])];
   };
-  // 极坐标网格：近处密、远处疏（楼脚下细节足、总顶点数少）
-  const RINGS = 150, SEG = 360;
-  const pos = [], col = [], idx = [];
-  const cRust = new THREE.Color('#9c3f1c'), cDust = new THREE.Color('#c27445'), cDark = new THREE.Color('#41200f'), cPale = new THREE.Color('#d89a68');
-  const tmp = new THREE.Color();
-  for (let i = 0; i <= RINGS; i++) {
-    const r = RMAX * Math.pow(i / RINGS, 1.9);
-    const segs = i === 0 ? 1 : SEG;
-    for (let j = 0; j < segs; j++) {
-      const a = (j / SEG) * Math.PI * 2;
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const h = height(x, z);
-      pos.push(center.x + x, gy + h, center.z + z);
-      const e = 6 + r * 0.01;
-      const slope = Math.hypot(height(x + e, z) - h, height(x, z + e) - h) / e;
-      tmp.copy(cRust).lerp(cDust, marsFbm(x / 160, z / 160, 3));
-      tmp.lerp(cPale, marsSmooth(140, 380, h) * 0.5);
-      tmp.lerp(cDark, marsSmooth(0.35, 1.1, slope) * 0.75);
-      if (Math.hypot(x - crater.x, z - crater.z) < crater.r * 0.85) tmp.lerp(cDark, 0.3);
-      tmp.multiplyScalar(0.9 + marsNoise(x / 18, z / 18) * 0.2);                                 // 空间连续的明暗斑驳（逐点随机会在楼脚下拉出放射纹）
-      col.push(tmp.r, tmp.g, tmp.b);
-    }
+}
+// 天空上半球最亮处 = 太阳；明显亮于天空平均才算（阴天 / 夜景返回 null，不旋转）
+function envFindSun(px) {
+  const W = 512, H = 256, lum = p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+  let best = 0, bx = 0, sum = 0, n = 0;
+  for (let y = 4; y < H / 2 - 4; y++) for (let x = 0; x < W; x++) {
+    const l = lum(px(x, y, W, H));
+    sum += l; n++;
+    if (l > best) { best = l; bx = x; }
   }
-  const ringStart = i => (i === 0 ? 0 : 1 + (i - 1) * SEG);
-  for (let j = 0; j < SEG; j++) idx.push(0, ringStart(1) + ((j + 1) % SEG), ringStart(1) + j);
-  for (let i = 1; i < RINGS; i++) {
-    const a0 = ringStart(i), b0 = ringStart(i + 1);
-    for (let j = 0; j < SEG; j++) {
-      const j1 = (j + 1) % SEG;
-      idx.push(a0 + j, a0 + j1, b0 + j, a0 + j1, b0 + j1, b0 + j);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true }));
-  ground.receiveShadow = false;
-  g.add(ground);
-
-  // 散落的岩石（楼周围 80–420m）
-  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#6b3624', roughness: 0.9, flatShading: true }), 260);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
-  for (let k = 0; k < 260; k++) {
-    const a = marsHash(k, 1.3) * Math.PI * 2, r = 70 + Math.pow(marsHash(k, 7.7), 0.7) * 300;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r, s = 0.4 + Math.pow(marsHash(k, 3.1), 3) * 2.6;
-    q.setFromEuler(new THREE.Euler(marsHash(k, 4) * 3, marsHash(k, 5) * 3, marsHash(k, 6) * 3));
-    sc.set(s * (0.8 + marsHash(k, 8) * 0.6), s * (0.45 + marsHash(k, 9) * 0.4), s * (0.8 + marsHash(k, 10) * 0.6));
-    m4.compose(new THREE.Vector3(center.x + x, gy + height(x, z) + s * 0.15, center.z + z), q, sc);
-    rocks.setMatrixAt(k, m4);
-  }
-  g.add(rocks);
-
-  // 天空穹顶：方向渐变 + 太阳与蓝色光晕 + 地平线沙尘带 + 天顶淡星
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(RMAX * 1.35, 48, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {
-      sunDir: { value: sunDir.clone().normalize() },
-      cZen: { value: new THREE.Color('#3a2630') }, cMid: { value: new THREE.Color('#b26f48') },
-      cHor: { value: new THREE.Color('#e9b88c') }, cHalo: { value: new THREE.Color('#9cc0e4') }, cSun: { value: new THREE.Color('#fff6e6') },
-      cLow: { value: MARS_HAZE.clone() },
-    },
-    vertexShader: `varying vec3 vDir;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec3 sunDir, cZen, cMid, cHor, cHalo, cSun, cLow; varying vec3 vDir;
-      float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-      void main() {
-        vec3 d = normalize(vDir);
-        float h = d.y;
-        vec3 col = h > 0.0 ? mix(mix(cHor, cMid, smoothstep(0.0, 0.22, h)), cZen, smoothstep(0.18, 0.95, h)) : mix(cHor, cLow, smoothstep(0.0, -0.08, h));
-        float s = max(dot(d, normalize(sunDir)), 0.0);
-        col = mix(col, cHalo, pow(s, 24.0) * 0.75);                    // 蓝色光晕
-        col += cHor * pow(s, 4.0) * 0.35;                              // 太阳方向整体提亮
-        col = mix(col, cSun * 2.2, smoothstep(0.99955, 0.99975, s));   // 日轮（比地球上看小）
-        float band = exp(-abs(h - 0.02) * 30.0);                       // 地平线沙尘带
-        col = mix(col, cHor * 1.06, band * 0.35);
-        vec3 sp = floor(d * 520.0);
-        float st = step(0.9965, h3(sp)) * smoothstep(0.3, 0.85, h) * (0.35 + 0.65 * h3(sp + 3.1));
-        col += vec3(st) * 0.5;
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }));
-  sky.position.copy(center).setY(gy);
-  sky.renderOrder = -10;
-  sky.frustumCulled = false;
-  g.add(sky);
-
-  // 火卫一（不规则土豆形）与火卫二
-  const moonGeo = new THREE.IcosahedronGeometry(1, 3);
-  const mp = moonGeo.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i < mp.count; i++) {
-    v.fromBufferAttribute(mp, i);
-    const n = marsFbm(v.x * 2.2 + 5, v.y * 2.2 + v.z * 1.7, 3);
-    v.multiplyScalar(0.82 + n * 0.36);
-    mp.setXYZ(i, v.x, v.y, v.z);
-  }
-  moonGeo.computeVertexNormals();
-  const moonMat = new THREE.MeshStandardMaterial({ color: '#4d4039', roughness: 1, flatShading: true, fog: false });
-  const sAz = Math.atan2(sunDir.z, sunDir.x);
-  const place = (az, el, dist, sx, sy, sz) => {
-    const o = new THREE.Mesh(moonGeo, moonMat);
-    o.position.set(center.x + Math.cos(el) * Math.cos(az) * dist, gy + Math.sin(el) * dist, center.z + Math.cos(el) * Math.sin(az) * dist);
-    o.scale.set(sx, sy, sz);
-    o.rotation.set(0.4, 1.1, 0.2);
-    g.add(o);
-  };
-  place(sAz + 2.3, 0.42, RMAX * 1.2, 80, 60, 66);     // 火卫一
-  place(sAz - 2.0, 0.85, RMAX * 1.25, 18, 15, 16);   // 火卫二
-
-  g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
-  scene.add(g);
-  mars.group = g;
+  return best > (sum / n) * 12 ? ((bx + 0.5) / W - 0.5) * Math.PI * 2 : null;
 }
 
-function applyMars() {
-  if (!mars.group) return;
-  mars.group.visible = marsOn;
-  if (mars.plain) mars.plain.visible = !marsOn;
-  scene.background = marsOn ? MARS_HAZE : studioLook.bg;
-  scene.fog = marsOn ? marsFog : studioLook.fog;
-  camera.far = marsOn ? 6000 : 2000;          // 白底模式靠 2000m 远裁剪面藏住地面边缘；火星需要看到远山与天空
+function finishEnv({ map, hdr, ldr, noSun = false, light = ENV_LIGHT_DEF, rot = 0, lift = 0, cut = ENV_CUT_DEF }) {
+  if (map.image.width / map.image.height < 1.8 || map.image.width / map.image.height > 2.2) showToast('这张图不是 2:1 的全景图，窗外可能会变形', true, 3500);
+  map.wrapS = THREE.RepeatWrapping;
+  map.generateMipmaps = false;
+  map.minFilter = map.magFilter = THREE.LinearFilter;
+  if (ldr) map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  const px = ldr ? envImageSampler(map.image) : envHdrSampler(map);
+  const haze = envBandAvg(px, 512, 256, lift, lift + 4).lerp(envBandAvg(px, 512, 256, lift + 8, lift + 25), 0.72);   // 远处城市的雾色更接近低空天色
+  const l = haze.r * 0.2126 + haze.g * 0.7152 + haze.b * 0.0722;
+  const near = new THREE.Color().setScalar(l).lerp(haze, 0.45).multiplyScalar(0.86);
+  const az = hdr && !noSun ? envFindSun(envHdrSampler(hdr)) : null;
+  const src = hdr || map;
+  src.mapping = THREE.EquirectangularReflectionMapping;
+  const envMap = pmrem.fromEquirectangular(src).texture;
+  if (hdr && hdr !== map) hdr.dispose();
+  return { map, envMap, haze, near, ldr, az, rot, lift, cut, light, fog: new THREE.FogExp2(haze, 0.0005) };
+}
+
+function loadEnvPreset(p) {
+  if (env.cache.has(p.id)) return env.cache.get(p.id);
+  const job = (async () => {
+    const [{ RGBELoader }, map] = await Promise.all([
+      import('three/addons/loaders/RGBELoader.js'),
+      new THREE.TextureLoader().loadAsync(`env/${p.id}_${ENV_BIG ? '6k' : '4k'}.jpg`),
+    ]);
+    const hdr = await new RGBELoader().loadAsync(`env/${p.id}_1k.hdr`);
+    return finishEnv({ map, hdr, ldr: true, noSun: p.noSun, light: p.light, rot: p.rot, lift: p.lift, cut: p.cut });
+  })();
+  env.cache.set(p.id, job);
+  job.catch(() => env.cache.delete(p.id));
+  return job;
+}
+
+async function loadEnvFile(file) {
+  const ext = (file.name || '').split('.').pop().toLowerCase();
+  const url = URL.createObjectURL(file);
+  try {
+    if (ext === 'hdr' || ext === 'exr') {
+      const L = ext === 'hdr'
+        ? (await import('three/addons/loaders/RGBELoader.js')).RGBELoader
+        : (await import('three/addons/loaders/EXRLoader.js')).EXRLoader;
+      const hdr = await new L().loadAsync(url);
+      return finishEnv({ map: hdr, hdr, ldr: false });
+    }
+    return finishEnv({ map: await new THREE.TextureLoader().loadAsync(url), hdr: null, ldr: true });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function disposeEnv(cur) {
+  if (!cur) return;
+  cur.map.dispose();
+  cur.envMap.dispose();
+}
+
+function applyEnvLook() {
+  const cur = envId !== 'off' ? env.cur : null;
+  if (env.sky) env.sky.visible = env.ground.visible = env.blocks.visible = !!cur;
+  if (env.plain) env.plain.visible = !cur;
+  scene.background = cur ? cur.haze : studioLook.bg;
+  scene.fog = cur ? cur.fog : studioLook.fog;
+  camera.far = cur ? 6000 : 2000;             // 白底模式靠 2000m 远裁剪面藏住地面边缘；实景需要看到天空穹顶
   camera.updateProjectionMatrix();
-  for (const id of ['t-mars', 't-mars-2']) document.getElementById(id)?.setAttribute('aria-checked', String(marsOn));
+  const lt = cur ? cur.light : ENV_LIGHT_DEF;
+  sun.intensity = SUN * lt.sun;
+  sun.color.set(lt.color);
+  hemi.intensity = HEMI * lt.hemi;
+  if (cur) {
+    const rot = cur.az == null ? cur.rot : cur.az - env.sunAz;
+    envSkyMat.uniforms.map.value = cur.map;
+    envSkyMat.uniforms.rot.value = rot;
+    envSkyMat.uniforms.lift.value = THREE.MathUtils.degToRad(cur.lift);
+    envSkyMat.uniforms.cut.value.set(...cur.cut.map(THREE.MathUtils.degToRad));
+    envSkyMat.uniforms.haze.value.copy(cur.haze);
+    envGroundMat.uniforms.haze.value.copy(cur.haze);
+    envGroundMat.uniforms.near.value.copy(cur.near);
+    if (envSkyMat.toneMapped !== !cur.ldr) {
+      envSkyMat.toneMapped = envGroundMat.toneMapped = !cur.ldr;
+      envSkyMat.needsUpdate = envGroundMat.needsUpdate = true;
+    }
+    GLASS.envMapRotation.set(0, rot, 0);
+    const bc = new THREE.Color('#e3e6ea').multiplyScalar(lt.sun < 0.5 ? 0.3 : 1), tc = new THREE.Color();
+    env.blocks.userData.lots.forEach((l, i) => env.blocks.setColorAt(i, tc.copy(bc).lerp(cur.haze, THREE.MathUtils.smoothstep(l.r, 120, 950))));
+    env.blocks.instanceColor.needsUpdate = true;
+  }
+  const glassEnv = cur ? cur.envMap : null;
+  if (GLASS.envMap !== glassEnv) { GLASS.envMap = glassEnv; GLASS.needsUpdate = true; }
+  GLASS.envMapIntensity = cur ? 0.85 : 1.1;
+  renderEnvMenus();
   redraw();
 }
-function setMars(on) {
-  marsOn = on;
-  try { localStorage.setItem(MARS_KEY, on ? '1' : '0'); } catch { /* ignore */ }
-  applyMars();
+
+async function setEnv(id, file = null) {
+  const seq = ++env.seq;
+  const prev = envId;
+  envId = id;
+  try { localStorage.setItem(ENV_KEY, id); } catch { /* ignore */ }
+  renderEnvMenus();
+  if (id === 'off' || !env.ready) { if (env.ready) applyEnvLook(); return; }
+  const preset = ENV_PRESETS.find(p => p.id === id);
+  if (!preset && id !== 'custom') return setEnv(ENV_PRESETS[0].id);
+  let slowShown = false;
+  const slow = setTimeout(() => { slowShown = true; showToast('正在载入窗外实景…', false, 20000); }, 400);
+  try {
+    let cur;
+    if (preset) cur = await loadEnvPreset(preset);
+    else {
+      if (file) {
+        cur = await loadEnvFile(file);
+        if (env.custom && env.custom !== cur) disposeEnv(env.custom);
+        env.custom = cur;
+        env.customName = file.name || '';
+        idb.set('env-custom', file).catch(() => showToast('全景图太大，没能存进本机，刷新后需要重新上传', true, 3500));
+      } else if (!env.custom) {
+        const saved = await idb.get('env-custom').catch(() => null);
+        if (!saved) throw new Error('本机没有保存的全景图');
+        env.custom = await loadEnvFile(saved);
+        env.customName = saved.name || '';
+      }
+      cur = env.custom;
+    }
+    clearTimeout(slow);
+    if (seq !== env.seq) return;
+    env.cur = cur;
+    applyEnvLook();
+    if (file || prev !== id || slowShown) showToast('窗外：' + (preset ? preset.name : '我的全景图'));
+  } catch (err) {
+    clearTimeout(slow);
+    if (seq !== env.seq) return;
+    showToast('窗外实景载入失败（' + (err.message || err) + '）', true, 3500);
+    if (id !== prev && prev !== 'custom') setEnv(prev);
+    else { envId = 'off'; applyEnvLook(); }
+  }
 }
-for (const id of ['t-mars', 't-mars-2']) {
-  const b = document.getElementById(id);
-  if (b) b.onclick = () => setMars(!marsOn);
+
+const envFileInput = document.getElementById('env-file');
+envFileInput.onchange = () => {
+  const f = envFileInput.files[0];
+  envFileInput.value = '';
+  if (f) setEnv('custom', f);
+};
+function renderEnvMenus() {
+  const opts = [...ENV_PRESETS.map(p => [p.id, p.name])];
+  if (env.custom || envId === 'custom') opts.push(['custom', '我的全景图' + (env.customName ? `<small>${esc(env.customName)}</small>` : '')]);
+  opts.push(['off', '关闭（白底）']);
+  for (const box of document.querySelectorAll('.env-opts')) {
+    box.innerHTML = opts.map(([id, label]) => `<button type="button" data-env="${id}" aria-pressed="${id === envId}"><span>${label}</span></button>`).join('')
+      + '<button type="button" data-env-up><span>上传全景图…<small>.hdr / .exr / .jpg（2:1 全景）</small></span></button>';
+    box.querySelectorAll('[data-env]').forEach(b => { b.onclick = () => { if (b.dataset.env !== envId) setEnv(b.dataset.env); }; });
+    box.querySelector('[data-env-up]').onclick = () => envFileInput.click();
+  }
 }
+const envPreset0 = ENV_PRESETS.find(p => p.id === envId);
+if (envPreset0) loadEnvPreset(envPreset0).catch(() => {});   // 模型还在下载时就并行预取当前预设
 
 // ---------- UI 状态与轻提示 ----------
 let uiMode = 'browse';     // 'browse' | 'edit'
@@ -1247,12 +1328,9 @@ function frame(root) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: '#e1e4e8', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(tc.x, gy, tc.z);
   scene.add(ground);
-  // 火星环境：天空里的太阳与场景主光同方位，但压低到 16° 仰角，拉出低角度的日落氛围
-  const sd = sun.position.clone().sub(sun.target.position).setY(0).normalize();
-  const el = THREE.MathUtils.degToRad(16);
-  mars.plain = ground;
-  buildMars(tc, gy, new THREE.Vector3(sd.x * Math.cos(el), Math.sin(el), sd.z * Math.cos(el)));
-  applyMars();
+  env.plain = ground;
+  env.sunAz = Math.atan2(sun.position.z - sun.target.position.z, sun.position.x - sun.target.position.x);
+  buildEnv(tc, gy);
   const cv2 = document.createElement('canvas'); cv2.width = cv2.height = 128;
   const g2 = cv2.getContext('2d'), grd = g2.createRadialGradient(64, 64, 10, 64, 64, 64);
   grd.addColorStop(0, 'rgba(40,48,56,0.35)'); grd.addColorStop(1, 'rgba(40,48,56,0)');
