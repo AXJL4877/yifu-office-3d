@@ -404,7 +404,7 @@
 <div id="stage"></div>
 <div id="status">正在载入模型…</div>
 <div id="fp-crosshair" aria-hidden="true"></div>
-<div id="drop-mask" hidden>松开鼠标，将文件贴到所指的表面上</div>
+<div id="drop-mask" hidden>松开鼠标，贴上画板媒体（图片/视频/GIF/PDF）或导入 3D 模型（GLB/OBJ/STL/FBX）</div>
 
 <div class="ui">
   <div class="top-row">
@@ -435,7 +435,7 @@
             <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；点「第一人称」可用 WASD 漫游、Shift 奔跑、空格跳跃（可跳上桌椅）</dd>
             <dt>协同</dt><dd>右上角可查看在线成员，点击对方头像可一键飞到 TA 正在看的视角；实时同步 3D 光标与拖拽</dd>
             <dt>摆放</dt><dd>进入「编辑布局」后点选家具拖动；自带碰撞体积防穿墙/穿模，靠近自动对齐（Alt 忽略吸附）</dd>
-            <dt>画板</dt><dd>点「＋ 画板」贴到任意墙/玻璃/桌面/地面，或直接把电脑里的图片、视频、GIF、PDF 拖进画面</dd>
+            <dt>画板与模型</dt><dd>点「＋ 画板」贴图片/视频/GIF/PDF/文字；点「＋ 模型」或直接拖入 GLB / GLTF / OBJ / STL / FBX 外部三维模型</dd>
             <dt>快捷键</dt><dd>R 旋转（Shift+R 反向） · Delete 收纳或删除 · ⌘/Ctrl+Z 撤回 · Esc 取消</dd>
           </dl>
         </details>
@@ -505,6 +505,7 @@
         <div class="bar-group g-edit">
           <span class="sep" aria-hidden="true"></span>
           <button id="t-board" class="btn-accent" type="button" aria-pressed="false" title="在任意面上放置画板（支持图片/视频/GIF/PDF/文字）">＋ 画板</button>
+          <button id="t-model" type="button" title="导入外部 3D 模型（支持 GLB / GLTF / OBJ / STL / FBX）">＋ 模型</button>
           <button id="t-undo" type="button" disabled title="撤回（⌘/Ctrl+Z）">撤回</button>
           <button id="t-redo" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）">重做</button>
           <button id="btn-tray" type="button" aria-pressed="false">收纳箱 <span id="tray-n" class="badge" hidden>0</span></button>
@@ -527,6 +528,7 @@
 
 <input id="lay-file" type="file" accept=".json,application/json" hidden>
 <input id="board-file" type="file" accept="image/*,video/*,.gif,.pdf,application/pdf" hidden>
+<input id="model-file" type="file" accept=".glb,.gltf,.obj,.stl,.fbx" hidden>
 
 <!-- 编辑口令与昵称弹窗 -->
 <div id="auth-modal" class="modal-mask" hidden>
@@ -1312,7 +1314,7 @@ document.getElementById('tray-close').onclick = () => setTrayOpen(false);
 
 // ---------- 撤回 / 重做 ----------
 const undoStack = [], redoStack = [];
-const snap = () => JSON.stringify({ pos: layout.pos, boards: layout.boards || [] });
+const snap = () => JSON.stringify({ pos: layout.pos, boards: layout.boards || [], models: layout.models || [] });
 const undoBtn = document.getElementById('t-undo'), redoBtn = document.getElementById('t-redo');
 function updateHistBtns() { undoBtn.disabled = !undoStack.length; redoBtn.disabled = !redoStack.length; }
 function pushHistory(before) {
@@ -1326,7 +1328,7 @@ function restoreLayout(json) {
   select(null);
   if (hovered) { tint(hovered.obj, 0); hovered = null; }
   const o = JSON.parse(json);
-  layout.pos = o.pos; layout.boards = o.boards;
+  layout.pos = o.pos; layout.boards = o.boards; layout.models = o.models || [];
   saveLayout(); applyLayout();
   collab.replaceAll();
   const it = keep && (items.get(keep) || boardItems.get(keep));
@@ -2393,6 +2395,14 @@ addEventListener('drop', async e => {
     await importLayoutFile(f);
     return;
   }
+  if (/\.(glb|gltf|obj|stl|fbx)$/i.test(f.name)) {
+    if (mode === 'tower') goView('axo', true);
+    if (fp.active) exitFP('axo');
+    if (uiMode !== 'edit' && !(await requestEnterEdit(false))) return;
+    const pt = floorPoint(e);
+    await importExternalModelFile(f, pt);
+    return;
+  }
   if (mode === 'tower') goView('axo', true);
   if (uiMode !== 'edit' && !(await requestEnterEdit(false))) return;
   const picked = pick(e);
@@ -2425,15 +2435,15 @@ function updateHelp() {
     : placing ? '拖入室内空位松开摆放 · 橙线表示对齐 · R 旋转'
     : drag ? '拖动摆放（自带碰撞体积自动沿墙滑动） · R 旋转 · 拖向右侧可收纳'
     : selected ? (touchOnly ? '按住拖动摆放 · 气泡内可旋转、收纳或展开详情' : '按住拖动摆放 · R 旋转 · Delete 收纳 · ⌘/Ctrl+Z 撤回')
-    : '点选工位或家具可移动，点「＋ 画板」或直接拖入图片 / 视频 / GIF / PDF';
+    : '点选工位或家具可移动，点「＋ 画板」或「＋ 模型」，也可直接拖入媒体或 3D 模型';
 }
 
 // ---------- 本地存储 ----------
 function loadLayout() {
   try {
     const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}');
-    return { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [] };
-  } catch { return { pos: {}, info: {}, boards: [] }; }
+    return { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [], models: v.models || [] };
+  } catch { return { pos: {}, info: {}, boards: [], models: [] }; }
 }
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* ignore */ } }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -2450,7 +2460,7 @@ function infoOf(it) {
   return Object.assign(base, layout.info[it.name]);
 }
 function displayName(it) {
-  if (it.kind === 'board') return it.title || '画板';
+  if (it.kind === 'board' || it.kind === 'custom') return it.title || (it.kind === 'board' ? '画板' : '外部模型');
   const i = infoOf(it);
   return it.kind === 'desk' ? '工位 ' + i.no + (i.user ? ' · ' + i.user : '') : (i.title || it.title);
 }
@@ -2473,6 +2483,7 @@ function setupEditor(root) {
 }
 function applyLayout() {
   for (const it of items.values()) {
+    if (it.kind === 'custom') continue;
     const s = layout.pos[it.name];
     it.obj.position.copy(it.home.p);
     it.obj.quaternion.copy(it.home.q);
@@ -2484,12 +2495,18 @@ function applyLayout() {
     it.obj.visible = !it.stored;
     it.obj.updateMatrixWorld(true);
   }
+  syncCustomModelsFromLayout();
   rebuildBoards();
   refreshPickables(); renderTray(); updateCounts();
   if (typeof reapplyRemoteSelections === 'function') reapplyRemoteSelections();
   shadowsDirty(); redraw();
 }
 function saveItem(it) {
+  if (it.kind === 'custom') {
+    saveCustomModelRecord(it);
+    collab.commitModel(it);
+    return;
+  }
   layout.pos[it.name] = { x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4), s: it.stored ? 1 : 0 };
   saveLayout();
   collab.commitItemPos(it);
@@ -2501,6 +2518,17 @@ function updateCounts() {
   document.getElementById('n-desk').textContent = nd;
   document.getElementById('n-desk-full').textContent = nd;
   document.getElementById('n-seat').textContent = vis.filter(i => i.kind === 'chair').length;
+}
+
+function cloneTintedMat(base, col, lerpAmt, emitAmt) {
+  const one = m => {
+    if (!m || typeof m.clone !== 'function') return m;
+    const c = m.clone();
+    if (c.color) c.color.lerp(col, lerpAmt);
+    if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = emitAmt; }
+    return c;
+  };
+  return Array.isArray(base) ? base.map(one) : one(base);
 }
 
 // ---------- 高亮：0 原色 / 1 悬停浅色 / 2 本人专属色选中 / 3 碰撞警告红 ----------
@@ -2516,14 +2544,339 @@ function tint(obj, level) {
     if (!level) { m.material = base; return; }
     const key = level === 3 ? 'warnMat' : level === 2 ? ('selMat_' + PICK.getHexString()) : ('hovMat_' + PICK.getHexString());
     if (!m.userData[key]) {
-      const c = base.clone();
       const col = level === 3 ? WARN : PICK;
-      if (c.color) c.color.lerp(col, level >= 2 ? 0.78 : 0.32);
-      if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = level >= 2 ? 0.35 : 0.1; }
-      m.userData[key] = c;
+      m.userData[key] = cloneTintedMat(base, col, level >= 2 ? 0.78 : 0.32, level >= 2 ? 0.35 : 0.1);
     }
     m.material = m.userData[key];
   });
+}
+
+// ================= 外部 3D 模型导入引擎（支持 GLB / GLTF / OBJ / STL / FBX，自动落地、智能尺度、碰撞、云端同步） =================
+const modelFileIn = document.getElementById('model-file');
+document.getElementById('t-model').onclick = () => {
+  if (boardTool) setBoardTool(false);
+  modelFileIn.click();
+};
+modelFileIn.onchange = async () => {
+  const f = modelFileIn.files[0];
+  modelFileIn.value = '';
+  if (!f) return;
+  await importExternalModelFile(f, null);
+};
+
+async function parseModelBlob(blob, ext) {
+  const e = (ext || 'glb').toLowerCase();
+  const buf = await blob.arrayBuffer();
+  if (e === 'glb' || e === 'gltf') {
+    const gltf = await new GLTFLoader().parseAsync(buf, '');
+    return gltf.scene;
+  }
+  if (e === 'obj') {
+    const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+    const txt = new TextDecoder().decode(buf);
+    return new OBJLoader().parse(txt);
+  }
+  if (e === 'stl') {
+    const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
+    const geo = new STLLoader().parse(buf);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: '#d8dce0', roughness: 0.85, metalness: 0.05 });
+    return new THREE.Mesh(geo, mat);
+  }
+  if (e === 'fbx') {
+    const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+    return new FBXLoader().parse(buf, '');
+  }
+  throw new Error('不支持的 3D 模型格式');
+}
+
+function normalizeImportedScene(rawObj) {
+  rawObj.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(rawObj);
+  if (b.isEmpty()) throw new Error('模型中不包含可见网格');
+  const sz = b.getSize(new THREE.Vector3());
+  const ctr = b.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(sz.x, sz.y, sz.z, 1e-4);
+
+  // 智能单位校正：若是毫米/厘米导出（超大 > 4.5m）或过小（< 0.12m），自动规整到约 1.2m 常见家具尺度
+  let baseScale = 1;
+  let autoScaled = false;
+  if (maxDim > 4.5 || maxDim < 0.12) {
+    baseScale = 1.2 / maxDim;
+    autoScaled = true;
+  }
+
+  rawObj.traverse(m => {
+    if (!m.isMesh) return;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    const fixed = mats.map(mt => {
+      if (!mt) return new THREE.MeshStandardMaterial({ color: '#d8dce0', roughness: 0.85, metalness: 0.05 });
+      if ('polygonOffset' in mt) { mt.polygonOffset = true; mt.polygonOffsetFactor = 1; mt.polygonOffsetUnits = 1; }
+      return mt;
+    });
+    m.material = Array.isArray(m.material) ? fixed : fixed[0];
+  });
+
+  const pivot = new THREE.Group();
+  rawObj.position.set(-ctr.x * baseScale, -b.min.y * baseScale, -ctr.z * baseScale);
+  rawObj.scale.multiplyScalar(baseScale);
+  pivot.add(rawObj);
+
+  const inner = new THREE.Group();
+  inner.add(pivot);
+  const root = new THREE.Group();
+  root.add(inner);
+  return { root, inner, baseHeight: sz.y * baseScale, autoScaled };
+}
+
+function customModelRecord(it) {
+  return {
+    _kind: 'model',
+    id: it.id,
+    fileId: it.fileId,
+    ext: it.ext,
+    mediaUrl: it.mediaUrl || null,
+    title: it.title || '外部模型',
+    note: it.note || '',
+    x: +it.obj.position.x.toFixed(3),
+    z: +it.obj.position.z.toFixed(3),
+    r: +yaw(it.obj.quaternion).toFixed(4),
+    s: +(it.s || 1).toFixed(3),
+    stored: it.stored ? 1 : 0,
+  };
+}
+
+function saveCustomModelRecord(it) {
+  const rec = customModelRecord(it);
+  if (!layout.models) layout.models = [];
+  const idx = layout.models.findIndex(m => m.id === it.id);
+  if (idx >= 0) layout.models[idx] = rec; else layout.models.push(rec);
+  saveLayout();
+  return rec;
+}
+
+function setCustomModelScale(it, newScale) {
+  const s = THREE.MathUtils.clamp(newScale, 0.1, 6.0);
+  it.s = s;
+  it.inner.scale.setScalar(s);
+  it.obj.updateMatrixWorld(true);
+  it.localBox = computeLocalBox(it.obj);
+  const solved = solveCollisionAt(it, it.obj.position.x, it.obj.position.z, yaw(it.obj.quaternion), otherItemOBBs(it), 0.65);
+  if (solved.ok) {
+    it.obj.position.x = solved.x;
+    it.obj.position.z = solved.z;
+    it.obj.updateMatrixWorld(true);
+  }
+  it.thumb = undefined;
+  shadowsDirty(); redraw();
+}
+
+function disposeCustomModelObj(it) {
+  it.obj.traverse(m => {
+    if (!m.isMesh || m.userData.board) return;
+    m.geometry?.dispose?.();
+    const mats = Array.isArray(m.userData.baseMat || m.material) ? (m.userData.baseMat || m.material) : [m.userData.baseMat || m.material];
+    for (const mt of mats) mt?.dispose?.();
+  });
+  it.obj.removeFromParent();
+}
+
+function deleteCustomModel(it) {
+  if (lockedByOther(it)) { showToast(`${lockedByOther(it).name} 正在编辑此模型`, true); return; }
+  pushHistory(snap());
+  if (selected === it) select(null);
+  if (hovered === it) hovered = null;
+  // 把贴在该模型上的画板同步删除
+  for (const b of [...boardItems.values()]) {
+    if (b.parent === it.name) {
+      disposeBoardRuntime(b);
+      b.obj.removeFromParent();
+      b.obj.material.dispose();
+      boardItems.delete(b.name);
+      collab.deleteBoard(b.id);
+    }
+  }
+  disposeCustomModelObj(it);
+  items.delete(it.name);
+  layout.models = (layout.models || []).filter(m => m.id !== it.id);
+  saveBoards();
+  saveLayout();
+  collab.deleteModel(it.id);
+  refreshPickables(); renderTray(); updateCounts(); shadowsDirty(); redraw();
+}
+
+const loadingModelIds = new Set();
+async function mountCustomModel(rec) {
+  if (items.has(rec.id) || loadingModelIds.has(rec.id)) return items.get(rec.id) || null;
+  loadingModelIds.add(rec.id);
+  try {
+    const raw = await readStoredMedia(rec.fileId, rec.mediaUrl);
+    if (!raw) return null;
+    const blob = typeof raw === 'string' ? await (await fetch(raw)).blob() : raw;
+    const parsed = await parseModelBlob(blob, rec.ext);
+    const { root, inner, baseHeight } = normalizeImportedScene(parsed);
+    const scale = rec.s || 1;
+    inner.scale.setScalar(scale);
+    root.name = rec.id;
+    root.position.set(rec.x || 0, 0, rec.z || 0);
+    root.quaternion.setFromAxisAngle(Y_AXIS, rec.r || 0);
+    root.visible = !rec.stored;
+    scene.add(root);
+    root.updateMatrixWorld(true);
+    const it = {
+      id: rec.id,
+      name: rec.id,
+      kind: 'custom',
+      fileId: rec.fileId,
+      ext: rec.ext,
+      mediaUrl: rec.mediaUrl || null,
+      title: rec.title || '外部模型',
+      note: rec.note || '',
+      obj: root,
+      inner,
+      baseHeight,
+      s: scale,
+      localBox: computeLocalBox(root),
+      home: { p: root.position.clone(), q: root.quaternion.clone() },
+      stored: !!rec.stored,
+    };
+    root.userData.item = it;
+    items.set(it.name, it);
+    // 如有画板挂载在此模型下，重新挂回
+    for (const b of boardItems.values()) {
+      const br = (layout.boards || []).find(x => x.id === b.id);
+      if (br && br.parent === it.name && b.obj.parent !== it.obj) {
+        it.obj.add(b.obj);
+        b.obj.position.fromArray(br.p);
+        b.obj.quaternion.fromArray(br.q);
+        b.obj.scale.set(b.w, b.h, 1);
+        b.parent = it.name;
+      }
+    }
+    refreshPickables(); renderTray(); reapplyRemoteSelections(); shadowsDirty(); redraw();
+    return it;
+  } catch (err) {
+    console.warn('外部模型加载失败:', rec.id, err);
+    return null;
+  } finally {
+    loadingModelIds.delete(rec.id);
+  }
+}
+
+function syncCustomModelsFromLayout() {
+  const list = layout.models || [];
+  const wanted = new Set(list.map(m => m.id));
+  for (const [k, it] of [...items.entries()]) {
+    if (it.kind === 'custom' && !wanted.has(k)) {
+      if (selected === it) select(null);
+      if (hovered === it) hovered = null;
+      disposeCustomModelObj(it);
+      items.delete(k);
+    }
+  }
+  for (const rec of list) {
+    const existing = items.get(rec.id);
+    if (existing && existing.fileId === rec.fileId) {
+      existing.title = rec.title || existing.title;
+      existing.note = rec.note ?? existing.note;
+      existing.mediaUrl = rec.mediaUrl || existing.mediaUrl;
+      existing.obj.position.set(rec.x || 0, 0, rec.z || 0);
+      existing.obj.quaternion.setFromAxisAngle(Y_AXIS, rec.r || 0);
+      if (Math.abs((existing.s || 1) - (rec.s || 1)) > 1e-4) {
+        existing.s = rec.s || 1;
+        existing.inner.scale.setScalar(existing.s);
+        existing.obj.updateMatrixWorld(true);
+        existing.localBox = computeLocalBox(existing.obj);
+      }
+      existing.stored = !!rec.stored;
+      existing.obj.visible = !existing.stored;
+      existing.obj.updateMatrixWorld(true);
+    } else {
+      if (existing) { disposeCustomModelObj(existing); items.delete(rec.id); }
+      mountCustomModel(rec);
+    }
+  }
+}
+
+async function importExternalModelFile(file, dropPt = null) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!/^(glb|gltf|obj|stl|fbx)$/.test(ext)) {
+    showToast('暂不支持该 3D 格式（支持 GLB / GLTF / OBJ / STL / FBX）', true);
+    return;
+  }
+  if (file.size > 50 * 1024 * 1024) {
+    showToast('模型文件超过 50MB，建议在 Blender 中先压缩导出为 GLB', true, 3500);
+    return;
+  }
+  showToast('正在解析 3D 模型…', false, 3000);
+  try {
+    const parsed = await parseModelBlob(file, ext);
+    const { root, inner, baseHeight, autoScaled } = normalizeImportedScene(parsed);
+    const id = 'mdl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const fileId = 'f_' + id;
+    const title = file.name.replace(/\.[^.]+$/, '') || '外部模型';
+
+    memMedia.set(fileId, file);
+    await idb.set(fileId, file).catch(() => {});
+
+    pushHistory(snap());
+    root.name = id;
+    scene.add(root);
+    root.updateMatrixWorld(true);
+    const it = {
+      id, name: id, kind: 'custom', fileId, ext, mediaUrl: null,
+      title, note: '', obj: root, inner, baseHeight, s: 1,
+      localBox: computeLocalBox(root),
+      home: { p: new THREE.Vector3(), q: new THREE.Quaternion() },
+      stored: false,
+    };
+    root.userData.item = it;
+    items.set(it.name, it);
+
+    // 找一个不穿墙、不压桌椅的合法室内空位放下（优先鼠标落点 → 入口空地 → 中心点）
+    const others = otherItemOBBs(it);
+    const candidates = [
+      dropPt && inFloor(dropPt.x, dropPt.z) ? [dropPt.x, dropPt.z] : null,
+      entry ? [entry.x - 1.2, entry.z - 0.8] : null,
+      [C.x, C.z],
+      [C.x + 2, C.z - 3],
+      [C.x - 2, C.z - 3],
+    ].filter(Boolean);
+    let placed = { x: candidates[0][0], z: candidates[0][1] };
+    for (const [cx, cz] of candidates) {
+      const s = solveCollisionAt(it, cx, cz, 0, others, 2.5);
+      if (s.ok) { placed = { x: s.x, z: s.z }; break; }
+    }
+    root.position.set(placed.x, 0, placed.z);
+    it.home.p.copy(root.position);
+    root.updateMatrixWorld(true);
+
+    saveCustomModelRecord(it);
+    refreshPickables(); renderTray(); shadowsDirty(); redraw();
+    select(it);
+    collab.commitModel(it);
+
+    showToast(autoScaled ? `已导入「${title}」并自动校准尺寸（可在气泡调节缩放）` : `已导入 3D 模型「${title}」`, false, 3000);
+
+    // 若已接入 Supabase 云端：后台上传模型文件并同步给其他协作成员
+    if (collab.isCloud) {
+      const mime = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : 'application/octet-stream';
+      const url = await collab.uploadMedia(fileId, file, ext, mime);
+      if (url && items.get(it.name) === it) {
+        it.mediaUrl = url;
+        saveCustomModelRecord(it);
+        collab.commitModel(it);
+        showToast(`「${title}」已同步至云端，团队成员立即可见`);
+      } else if (!url) {
+        showToast('模型云端上传失败，仅保留在本机', true, 3200);
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('3D 模型解析失败，推荐导出为标准 GLB 格式后重试', true, 3500);
+  }
 }
 
 // ---------- 射线拾取 ----------
@@ -2639,7 +2992,8 @@ function renderBrowseBubble(it) {
 }
 
 function renderFurnitureBubble(it) {
-  const i = infoOf(it);
+  const isCustom = it.kind === 'custom';
+  const i = isCustom ? { title: it.title, note: it.note || '' } : infoOf(it);
   const field = (k, label, ph = '') => `<label><span>${label}</span><input data-k="${k}" value="${esc(i[k] ?? '')}" placeholder="${ph}" maxlength="40"></label>`;
   const formHtml = it.kind === 'desk'
     ? field('no', '编号') + field('user', '使用人', '未分配') + field('dept', '部门', '—')
@@ -2647,19 +3001,34 @@ function renderFurnitureBubble(it) {
       + field('note', '备注', '—')
     : field('title', '名称') + field('note', '备注', '—');
 
+  const curH = isCustom ? ((it.baseHeight || 1) * (it.s || 1)).toFixed(2) : '';
+  const scaleBar = isCustom ? `
+    <div class="b-media-bar">
+      <span style="font-size:11px;color:var(--muted);white-space:nowrap">缩放</span>
+      <input class="m-scale" type="range" min="0.2" max="3.5" step="0.05" value="${(it.s || 1).toFixed(2)}" aria-label="缩放倍数">
+      <span class="m-stat m-h" style="flex:none;min-width:52px">${curH}m</span>
+      <button type="button" data-sc1 title="恢复原始大小">1:1</button>
+    </div>` : '';
+
   bubbleEl.innerHTML = `
     <div class="b-head"><b class="b-title"></b><button class="icon-x" type="button" aria-label="关闭">×</button></div>
+    ${scaleBar}
     <div class="b-acts">
       <button type="button" data-a="15" title="逆时针转 15°（Shift+R）">↺ 15°</button>
       <button type="button" data-a="-15" title="顺时针转 15°（R）">↻ 15°</button>
       <button type="button" data-a="-90" title="顺时针转 90°">转 90°</button>
-      <button type="button" class="dark" data-a="store" title="收进收纳箱（Delete）">收纳</button>
+      ${isCustom
+        ? '<button type="button" class="danger" data-a="del" title="删除外部模型">删除</button>'
+        : '<button type="button" class="dark" data-a="store" title="收进收纳箱（Delete）">收纳</button>'}
     </div>
     <button type="button" class="b-fold-btn" aria-expanded="${detailOpen}">
-      <span>${it.kind === 'desk' ? '工位信息与分配' : '名称与备注'}</span>
+      <span>${it.kind === 'desk' ? '工位信息与分配' : isCustom ? '名称、备注与收纳' : '名称与备注'}</span>
       <i>${detailOpen ? '▴' : '▾'}</i>
     </button>
-    <div class="b-body" ${detailOpen ? '' : 'hidden'}>${formHtml}</div>`;
+    <div class="b-body" ${detailOpen ? '' : 'hidden'}>
+      ${formHtml}
+      ${isCustom ? '<button type="button" class="b-btn" data-a="store" style="margin-top:2px">暂时收进收纳箱</button>' : ''}
+    </div>`;
 
   const title = bubbleEl.querySelector('.b-title');
   title.textContent = displayName(it);
@@ -2673,17 +3042,57 @@ function renderFurnitureBubble(it) {
     foldBtn.querySelector('i').textContent = detailOpen ? '▴' : '▾';
     placeBubble();
   };
+
+  if (isCustom) {
+    const scIn = bubbleEl.querySelector('.m-scale');
+    const hLab = bubbleEl.querySelector('.m-h');
+    let scBefore = null;
+    scIn.addEventListener('pointerdown', () => { scBefore = snap(); });
+    scIn.oninput = () => {
+      setCustomModelScale(it, parseFloat(scIn.value));
+      hLab.textContent = ((it.baseHeight || 1) * it.s).toFixed(2) + 'm';
+      placeBubble();
+      collab.broadcastDrag(it);
+    };
+    scIn.onchange = () => {
+      saveCustomModelRecord(it);
+      if (scBefore && scBefore !== snap()) pushHistory(scBefore);
+      scBefore = null;
+      collab.commitModel(it);
+    };
+    bubbleEl.querySelector('[data-sc1]').onclick = () => {
+      pushHistory(snap());
+      setCustomModelScale(it, 1);
+      scIn.value = '1.00';
+      hLab.textContent = ((it.baseHeight || 1) * it.s).toFixed(2) + 'm';
+      saveCustomModelRecord(it);
+      placeBubble();
+      collab.commitModel(it);
+    };
+  }
+
   bubbleEl.querySelectorAll('[data-k]').forEach(el => {
     el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
-      layout.info[it.name] = { ...(layout.info[it.name] || {}), [el.dataset.k]: el.value.trim() };
-      saveLayout();
-      collab.commitItemInfoDebounced(it);
+      if (isCustom) {
+        it[el.dataset.k] = el.value.trim();
+        if (el.dataset.k === 'title' && !it.title) it.title = '外部模型';
+        saveCustomModelRecord(it);
+        collab.commitModelDebounced(it);
+      } else {
+        layout.info[it.name] = { ...(layout.info[it.name] || {}), [el.dataset.k]: el.value.trim() };
+        saveLayout();
+        collab.commitItemInfoDebounced(it);
+      }
       title.textContent = displayName(it);
       renderTray();
     });
   });
   bubbleEl.querySelectorAll('[data-a]').forEach(b => {
-    b.onclick = () => (b.dataset.a === 'store' ? store(it) : rotateItem(it, +b.dataset.a));
+    b.onclick = () => {
+      if (b.dataset.a === 'del') deleteCustomModel(it);
+      else if (b.dataset.a === 'store') store(it);
+      else rotateItem(it, +b.dataset.a);
+    };
   });
 }
 
@@ -3279,10 +3688,18 @@ document.getElementById('lay-export').onclick = async () => {
   let skippedLarge = 0;
   for (const r of layout.boards || []) {
     if (!r.img || images[r.img]) continue;
-    const raw = await readStoredMedia(r.img);
+    const raw = await readStoredMedia(r.img, r.mediaUrl);
     if (!raw) continue;
     if (typeof raw === 'string') images[r.img] = raw;
     else if (raw.size <= 35 * 1024 * 1024) images[r.img] = await blobToDataUrl(raw).catch(() => null);
+    else skippedLarge++;
+  }
+  for (const m of layout.models || []) {
+    if (!m.fileId || images[m.fileId]) continue;
+    const raw = await readStoredMedia(m.fileId, m.mediaUrl);
+    if (!raw) continue;
+    if (typeof raw === 'string') images[m.fileId] = raw;
+    else if (raw.size <= 35 * 1024 * 1024) images[m.fileId] = await blobToDataUrl(raw).catch(() => null);
     else skippedLarge++;
   }
   const a = document.createElement('a');
@@ -3290,7 +3707,7 @@ document.getElementById('lay-export').onclick = async () => {
   a.download = '意符办公室布局.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  if (skippedLarge) showToast(`已导出布局（${skippedLarge} 个超大视频未内嵌进 JSON）`);
+  if (skippedLarge) showToast(`已导出布局（${skippedLarge} 个超大文件未内嵌进 JSON）`);
 };
 
 const fileIn = document.getElementById('lay-file');
@@ -3307,11 +3724,11 @@ async function importLayoutFile(f) {
     pushHistory(snap());
     for (const [id, url] of Object.entries(v.images || {})) {
       if (!url) continue;
-      const storeVal = /^data:(video\/|application\/pdf|image\/gif)/.test(url) ? await (await fetch(url)).blob() : url;
+      const storeVal = /^data:(video\/|application\/|model\/|image\/gif)/.test(url) ? await (await fetch(url)).blob() : url;
       memMedia.set(id, storeVal);
       await idb.set(id, storeVal).catch(() => {});
     }
-    layout = { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [] };
+    layout = { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [], models: v.models || [] };
     saveLayout(); select(null); applyLayout();
     collab.replaceAll();
     showToast('布局已导入');
@@ -3454,12 +3871,7 @@ function tintPeer(obj, hexColor) {
   obj.traverse(m => {
     if (!m.isMesh || m.userData.board) return;
     const base = m.userData.baseMat || (m.userData.baseMat = m.material);
-    if (!m.userData[key]) {
-      const c = base.clone();
-      if (c.color) c.color.lerp(col, 0.78);
-      if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = 0.36; }
-      m.userData[key] = c;
-    }
+    if (!m.userData[key]) m.userData[key] = cloneTintedMat(base, col, 0.78, 0.36);
     m.material = m.userData[key];
   });
 }
@@ -3845,7 +4257,14 @@ const collab = (() => {
       it.obj.visible = true;
       it.obj.position.x = msg.x; it.obj.position.z = msg.z;
       it.obj.quaternion.setFromAxisAngle(Y_AXIS, msg.r);
-      it.obj.updateMatrixWorld(true);
+      if (it.kind === 'custom' && typeof msg.s === 'number' && Math.abs((it.s || 1) - msg.s) > 1e-4) {
+        it.s = msg.s;
+        it.inner.scale.setScalar(msg.s);
+        it.obj.updateMatrixWorld(true);
+        it.localBox = computeLocalBox(it.obj);
+      } else {
+        it.obj.updateMatrixWorld(true);
+      }
       const lk = remoteLocks.get(msg.peerId);
       if (lk) updateLockVisual(lk);
       shadowsDirty(); redraw();
@@ -3916,8 +4335,27 @@ const collab = (() => {
       redraw();
       return;
     }
+    if (msg.type === 'commit_model' && msg.data) {
+      const r = msg.data;
+      if (!layout.models) layout.models = [];
+      const idx = layout.models.findIndex(x => x.id === r.id);
+      if (idx >= 0) layout.models[idx] = r; else layout.models.push(r);
+      saveLayout();
+      syncCustomModelsFromLayout();
+      const it = items.get(r.id);
+      if (it && selected === it) { openBubble(it); placeBubble(); }
+      refreshPickables(); renderTray(); reapplyRemoteSelections(); shadowsDirty(); redraw();
+      return;
+    }
+    if (msg.type === 'delete_model') {
+      layout.models = (layout.models || []).filter(x => x.id !== msg.id);
+      saveLayout();
+      syncCustomModelsFromLayout();
+      refreshPickables(); renderTray(); shadowsDirty(); redraw();
+      return;
+    }
     if (msg.type === 'commit_all' && msg.layout) {
-      layout = { pos: msg.layout.pos || {}, info: msg.layout.info || {}, boards: msg.layout.boards || [] };
+      layout = { pos: msg.layout.pos || {}, info: msg.layout.info || {}, boards: msg.layout.boards || [], models: msg.layout.models || [] };
       saveLayout();
       select(null);
       applyLayout();
@@ -3932,18 +4370,23 @@ const collab = (() => {
       room = cfg.room;
       isCloud = true;
 
-      // 1) 从云端拉取最新布局覆盖本地展示
+      // 1) 从云端拉取最新布局覆盖本地展示（分离画板与外部 3D 模型）
       const [{ data: rowItems, error: e1 }, { data: rowBoards, error: e2 }] = await Promise.all([
         sb.from('office_items').select('item_id, pos, info').eq('room', room),
         sb.from('office_boards').select('board_id, data').eq('room', room),
       ]);
       if (!e1 && !e2 && ((rowItems && rowItems.length) || (rowBoards && rowBoards.length))) {
-        const pos = {}, info = {};
+        const pos = {}, info = {}, boards = [], models = [];
         for (const r of rowItems || []) {
           if (r.pos) pos[r.item_id] = r.pos;
           if (r.info) info[r.item_id] = r.info;
         }
-        layout = { pos, info, boards: (rowBoards || []).map(r => r.data).filter(Boolean) };
+        for (const r of rowBoards || []) {
+          if (!r.data) continue;
+          if (r.data._kind === 'model') models.push(r.data);
+          else boards.push(r.data);
+        }
+        layout = { pos, info, boards, models };
         saveLayout();
         applyLayout();
       }
@@ -4067,7 +4510,9 @@ const collab = (() => {
     const now = performance.now();
     if (now - lastDragSent < 45) return;
     lastDragSent = now;
-    sendMsg({ type: 'drag', itemId: it.name, x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4) });
+    const payload = { type: 'drag', itemId: it.name, x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4) };
+    if (it.kind === 'custom') payload.s = +(it.s || 1).toFixed(3);
+    sendMsg(payload);
   }
 
   function broadcastBoardDrag(b) {
@@ -4120,10 +4565,32 @@ const collab = (() => {
     }
   }
 
+  function commitModel(it) {
+    const data = customModelRecord(it);
+    sendMsg({ type: 'commit_model', data });
+    if (sb && passVerified) {
+      sb.rpc('office_upsert_board', { p_room: room, p_pass: myAuth.pass, p_board_id: it.id, p_data: data, p_actor: myDisplayName() })
+        .then(({ error }) => { if (error) showToast('云端模型保存失败', true); });
+    }
+  }
+
+  function commitModelDebounced(it) {
+    clearTimeout(boardTimers.get(it.id));
+    boardTimers.set(it.id, setTimeout(() => commitModel(it), 350));
+  }
+
+  function deleteModelRemote(id) {
+    sendMsg({ type: 'delete_model', id });
+    if (sb && passVerified) {
+      sb.rpc('office_delete_board', { p_room: room, p_pass: myAuth.pass, p_board_id: id });
+    }
+  }
+
   function replaceAll() {
     sendMsg({ type: 'commit_all', layout });
     if (sb && passVerified) {
-      sb.rpc('office_replace_layout', { p_room: room, p_pass: myAuth.pass, p_pos: layout.pos, p_info: layout.info, p_boards: layout.boards || [], p_actor: myDisplayName() });
+      const merged = [...(layout.boards || []), ...(layout.models || [])];
+      sb.rpc('office_replace_layout', { p_room: room, p_pass: myAuth.pass, p_pos: layout.pos, p_info: layout.info, p_boards: merged, p_actor: myDisplayName() });
     }
   }
 
@@ -4138,8 +4605,8 @@ const collab = (() => {
     if (!sb) return null;
     try {
       const path = `${room}/${id}.${ext}`;
-      const { error } = await sb.storage.from('office-media').upload(path, blob, { contentType, upsert: true });
-      if (error) return null;
+      const { error } = await sb.storage.from('office-media').upload(path, blob, { contentType, upsert: false });
+      if (error) { console.warn('Storage upload error:', error); return null; }
       const { data } = sb.storage.from('office-media').getPublicUrl(path);
       return data?.publicUrl || null;
     } catch { return null; }
@@ -4184,7 +4651,8 @@ const collab = (() => {
     syncPresence, verifyPass, broadcastCursorFromEvent, broadcastCameraThrottled,
     setLock, broadcastDrag, broadcastBoardDrag,
     commitItemPos, commitItemInfoDebounced, commitBoard, commitBoardDebounced,
-    deleteBoard: deleteBoardRemote, replaceAll, resetPositions, uploadMedia, tickPeers,
+    deleteBoard: deleteBoardRemote, commitModel, commitModelDebounced, deleteModel: deleteModelRemote,
+    replaceAll, resetPositions, uploadMedia, tickPeers,
   };
 })();
 
