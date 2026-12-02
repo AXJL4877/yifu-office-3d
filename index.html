@@ -358,6 +358,33 @@
   .m-acts button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
   .m-acts button.primary:hover { background: #2c3949; }
 
+  /* ---------- 第一人称漫游 HUD 与中心准星 ---------- */
+  body.fp-mode .bar-wrap, body.fp-mode .ctx-hint { display: none !important; }
+  .fp-hud {
+    pointer-events: auto; display: none; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    background: rgba(28, 37, 48, 0.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    color: #f1f5f9; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
+    padding: 7px 10px 7px 14px; font-size: 12px; box-shadow: 0 8px 26px rgba(28, 37, 48, 0.25);
+  }
+  body.fp-mode .fp-hud { display: inline-flex; }
+  .fp-keys { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fp-keys kbd {
+    font: 600 11px/1 var(--font-data); color: #fff; background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 4px; padding: 3px 6px;
+  }
+  .fp-hud button {
+    font: 500 12px var(--font-text); color: var(--ink); background: #fff; border: 0;
+    border-radius: 999px; padding: 6px 12px; cursor: pointer;
+  }
+  .fp-hud button:hover { background: #f1f3f5; }
+  #fp-crosshair {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 1.5px rgba(28, 37, 48, 0.55);
+    pointer-events: none; z-index: 15; display: none;
+  }
+  body.fp-mode.fp-locked #fp-crosshair { display: block; }
+  body[data-ui="edit"] #v-fp { display: none; }
+
   /* ---------- 外部文件拖入遮罩 ---------- */
   #drop-mask {
     position: fixed; inset: 12px; z-index: 30; pointer-events: none;
@@ -376,6 +403,7 @@
 
 <div id="stage"></div>
 <div id="status">正在载入模型…</div>
+<div id="fp-crosshair" aria-hidden="true"></div>
 <div id="drop-mask" hidden>松开鼠标，将文件贴到所指的表面上</div>
 
 <div class="ui">
@@ -404,7 +432,7 @@
         <details class="help-fold">
           <summary>快捷键与操作指南</summary>
           <dl class="h-list">
-            <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；触屏单指旋转、双指缩放</dd>
+            <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；点「第一人称」可用 WASD 漫游、Shift 奔跑、空格跳跃（可跳上桌椅）</dd>
             <dt>协同</dt><dd>右上角可查看在线成员，点击对方头像可一键飞到 TA 正在看的视角；实时同步 3D 光标与拖拽</dd>
             <dt>摆放</dt><dd>进入「编辑布局」后点选家具拖动；自带碰撞体积防穿墙/穿模，靠近自动对齐（Alt 忽略吸附）</dd>
             <dt>画板</dt><dd>点「＋ 画板」贴到任意墙/玻璃/桌面/地面，或直接把电脑里的图片、视频、GIF、PDF 拖进画面</dd>
@@ -434,6 +462,10 @@
   <div class="bottom">
     <div id="toast" class="toast" hidden></div>
     <div id="ctx-hint" class="ctx-hint">点选工位或家具可移动，点「＋ 画板」贴图片 / 视频 / PDF / 文字</div>
+    <div id="fp-hud" class="fp-hud" aria-label="第一人称漫游控制">
+      <span class="fp-keys"><kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 奔跑 · <kbd>Space</kbd> 跳跃 · <span id="fp-look-tip">点击画面锁定视角（或拖动环顾）</span></span>
+      <button id="btn-exit-fp" type="button">退出第一人称</button>
+    </div>
 
     <div class="bar-wrap">
       <!-- 浏览态：显示选项弹出层 -->
@@ -458,6 +490,7 @@
           <button id="v-axo" type="button" aria-pressed="true">轴测</button>
           <button id="v-top" type="button" aria-pressed="false">俯视</button>
           <button id="v-eye" type="button" aria-pressed="false">入口人视</button>
+          <button id="v-fp" type="button" aria-pressed="false" title="第一人称漫游：WASD 移动 / Shift 奔跑 / 空格跳跃">第一人称</button>
           <button id="v-tower" type="button" aria-pressed="false">整栋大楼</button>
         </div>
 
@@ -929,6 +962,7 @@ function setMode(m) {
 
 let tween = null;
 function goView(name, instant = false) {
+  if (typeof fp !== 'undefined' && fp.active) exitFP(null);
   activeView = name;
   setMode(name === 'tower' ? 'tower' : 'office');
   const v = VIEWS[name]();
@@ -3047,6 +3081,7 @@ function placeEnd(e) {
 
 // ---------- 画布指针交互 ----------
 cv.addEventListener('pointerdown', e => {
+  if (fp.active) return;
   if (mode !== 'office' || e.button !== 0 || placing) return;
   if (boardTool) { down = { x: e.clientX, y: e.clientY, it: null }; return; }
   const hd = pickHandle(e);
@@ -3091,6 +3126,7 @@ cv.addEventListener('pointerdown', e => {
 }, { capture: true });
 
 cv.addEventListener('pointermove', e => {
+  if (fp.active) return;
   collab.broadcastCursorFromEvent(e);
   if (drag?.resize) { resizeMove(e); return; }
   if (drag?.board) { boardMove(e); return; }
@@ -3178,6 +3214,7 @@ function endDrag(e) {
 }
 
 cv.addEventListener('pointerup', e => {
+  if (fp.active) return;
   if (drag) { endDrag(e); down = null; return; }
   if (boardTool) {
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
@@ -3594,6 +3631,7 @@ function flyToPeer(p) {
   if (!p?.cam || Math.hypot(p.cam.p[0] - p.cam.t[0], p.cam.p[1] - p.cam.t[1], p.cam.p[2] - p.cam.t[2]) < 0.2) {
     showToast(`${p?.name || '对方'} 尚未上报视角`); return;
   }
+  if (fp.active) exitFP(null);
   closePopovers();
   setMode(p.cam.mode === 'tower' ? 'tower' : 'office');
   document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
@@ -4152,11 +4190,260 @@ const collab = (() => {
 
 controls.addEventListener('change', () => collab.broadcastCameraThrottled());
 
+// ================= 第一人称漫游（行走 / Shift 奔跑 / Space 跳跃 / 完整防穿模碰撞 / 可跳上桌椅） =================
+const FP_R = 0.23, FP_EYE = 1.62, FP_H = 1.76, FP_CEIL = 2.95;
+const FP_WALK = 2.8, FP_RUN = 5.4, FP_JUMP = 5.3, FP_GRAV = -14.8;
+const fp = {
+  active: false,
+  x: 0, y: 0, z: 0,
+  vx: 0, vy: 0, vz: 0,
+  yaw: 0, pitch: 0,
+  onGround: true,
+  bobT: 0,
+  fov: 56,
+  keys: new Set(),
+  dragLook: null,
+  lastNow: 0,
+};
+const fpLookTip = document.getElementById('fp-look-tip');
+
+function fpMovableOBBs() {
+  const out = [];
+  for (const o of items.values()) {
+    if (o.stored) continue;
+    out.push(itemOBBAt(o, o.obj.position.x, o.obj.position.z, yaw(o.obj.quaternion)));
+  }
+  return out;
+}
+
+function resolveFPHorizontal(movOBBs) {
+  for (let iter = 0; iter < 4; iter++) {
+    const pOBB = { cx: fp.x, cz: fp.z, hx: FP_R, hz: FP_R, uxX: 1, uxZ: 0, uzX: 0, uzZ: 1, y0: fp.y + 0.02, y1: fp.y + FP_H };
+    const bPush = floorBoundaryPush(pOBB);
+    if (Math.abs(bPush.x) > 1e-5 || Math.abs(bPush.z) > 1e-5) {
+      fp.x += bPush.x; fp.z += bPush.z;
+      pOBB.cx = fp.x; pOBB.cz = fp.z;
+    }
+    for (const b of staticOBBs) {
+      if (/^Door_/.test(b.name)) continue;                                  // 玻璃门洞允许自由进出会议室
+      if (fp.y >= b.y1 - 0.14 || fp.y + FP_H <= b.y0 + 0.05) continue;      // 门头过梁下方 / 矮台上方不水平阻挡
+      const m = satMTV(pOBB, b, 0);
+      if (m) { fp.x += m.x; fp.z += m.z; pOBB.cx = fp.x; pOBB.cz = fp.z; }
+    }
+    for (const b of movOBBs) {
+      if (fp.y >= b.y1 - 0.16 || fp.y + FP_H <= b.y0 + 0.05) continue;      // 跳起高过桌面/椅面后可直接站上去
+      const m = satMTV(pOBB, b, 0);
+      if (m) { fp.x += m.x; fp.z += m.z; pOBB.cx = fp.x; pOBB.cz = fp.z; }
+    }
+  }
+}
+
+function enterFP() {
+  if (fp.active) return;
+  if (uiMode === 'edit') setUiMode('browse', false);
+  select(null);
+  closePopovers();
+  setMode('office');
+  tween = null;
+  if (controls.autoRotate) {
+    controls.autoRotate = false;
+    spinBtn.setAttribute('aria-checked', 'false');
+  }
+  const spawn = entry ? entry.clone() : C.clone();
+  const tvKey = Object.keys(spots).find(k => k.startsWith('TV'));
+  const lookTgt = (spots[tvKey] || C).clone();
+  const dx = lookTgt.x - spawn.x, dz = lookTgt.z - spawn.z;
+  fp.x = spawn.x; fp.y = 0; fp.z = spawn.z;
+  fp.vx = fp.vy = fp.vz = 0;
+  fp.yaw = Math.atan2(-dx, -dz);
+  fp.pitch = -0.04;
+  fp.onGround = true;
+  fp.bobT = 0;
+  fp.fov = 56;
+  fp.keys.clear();
+  fp.dragLook = null;
+  fp.lastNow = performance.now();
+  resolveFPHorizontal(fpMovableOBBs());
+
+  fp.active = true;
+  activeView = 'fp';
+  controls.enabled = false;
+  camera.fov = fp.fov;
+  camera.updateProjectionMatrix();
+  document.body.classList.add('fp-mode');
+  document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'v-fp')));
+  try { cv.requestPointerLock?.(); } catch { /* ignore */ }
+  redraw();
+}
+
+function exitFP(targetView = 'axo') {
+  if (!fp.active) return;
+  fp.active = false;
+  fp.keys.clear();
+  fp.dragLook = null;
+  if (document.pointerLockElement === cv) {
+    try { document.exitPointerLock?.(); } catch { /* ignore */ }
+  }
+  document.body.classList.remove('fp-mode', 'fp-locked');
+  camera.fov = 35;
+  camera.updateProjectionMatrix();
+  controls.enabled = true;
+  if (targetView) goView(targetView);
+  redraw();
+}
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === cv && fp.active;
+  document.body.classList.toggle('fp-locked', locked);
+  if (fpLookTip) fpLookTip.textContent = locked ? '鼠标环顾 · Esc 解锁鼠标' : '点击画面锁定视角（或拖动环顾）';
+});
+
+document.addEventListener('mousemove', e => {
+  if (!fp.active || document.pointerLockElement !== cv) return;
+  fp.yaw -= e.movementX * 0.0022;
+  fp.pitch = THREE.MathUtils.clamp(fp.pitch - e.movementY * 0.0022, -1.35, 1.35);
+  redraw();
+});
+
+cv.addEventListener('pointerdown', e => {
+  if (!fp.active || e.button !== 0 || document.pointerLockElement === cv) return;
+  fp.dragLook = { x: e.clientX, y: e.clientY, moved: false };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!fp.active || !fp.dragLook) return;
+  const dx = e.clientX - fp.dragLook.x, dy = e.clientY - fp.dragLook.y;
+  if (Math.hypot(dx, dy) > 3) fp.dragLook.moved = true;
+  fp.dragLook.x = e.clientX; fp.dragLook.y = e.clientY;
+  fp.yaw -= dx * 0.0045;
+  fp.pitch = THREE.MathUtils.clamp(fp.pitch - dy * 0.0045, -1.35, 1.35);
+  redraw();
+});
+cv.addEventListener('pointerup', () => {
+  if (!fp.active || !fp.dragLook) return;
+  const wasClick = !fp.dragLook.moved;
+  fp.dragLook = null;
+  if (wasClick && document.pointerLockElement !== cv) {
+    try { cv.requestPointerLock?.(); } catch { /* ignore */ }
+  }
+});
+
+addEventListener('keydown', e => {
+  if (!fp.active || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.code === 'Escape' && document.pointerLockElement !== cv) {
+    exitFP('axo'); e.preventDefault(); return;
+  }
+  if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Space)$/.test(e.code)) {
+    fp.keys.add(e.code);
+    e.preventDefault();
+    redraw();
+  }
+});
+addEventListener('keyup', e => {
+  if (fp.keys.has(e.code)) fp.keys.delete(e.code);
+});
+addEventListener('blur', () => { fp.keys.clear(); fp.dragLook = null; });
+
+function tickFP(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - fp.lastNow) / 1000));
+  fp.lastNow = now;
+
+  let fwd = 0, strafe = 0;
+  if (fp.keys.has('KeyW') || fp.keys.has('ArrowUp')) fwd += 1;
+  if (fp.keys.has('KeyS') || fp.keys.has('ArrowDown')) fwd -= 1;
+  if (fp.keys.has('KeyD') || fp.keys.has('ArrowRight')) strafe += 1;
+  if (fp.keys.has('KeyA') || fp.keys.has('ArrowLeft')) strafe -= 1;
+
+  const hasMove = fwd !== 0 || strafe !== 0;
+  const sprinting = hasMove && (fp.keys.has('ShiftLeft') || fp.keys.has('ShiftRight'));
+  let tvx = 0, tvz = 0;
+  if (hasMove) {
+    const len = Math.hypot(fwd, strafe);
+    const fn = fwd / len, sn = strafe / len;
+    const fx = -Math.sin(fp.yaw), fz = -Math.cos(fp.yaw);
+    const rx = Math.cos(fp.yaw), rz = -Math.sin(fp.yaw);
+    const spd = sprinting ? FP_RUN : FP_WALK;
+    tvx = (fx * fn + rx * sn) * spd;
+    tvz = (fz * fn + rz * sn) * spd;
+  }
+  const acc = fp.onGround ? 14 : 5;
+  fp.vx += (tvx - fp.vx) * Math.min(1, acc * dt);
+  fp.vz += (tvz - fp.vz) * Math.min(1, acc * dt);
+  if (Math.hypot(fp.vx, fp.vz) < 0.01 && !hasMove) fp.vx = fp.vz = 0;
+
+  if (fp.keys.has('Space') && fp.onGround) {
+    fp.vy = FP_JUMP;
+    fp.onGround = false;
+  }
+
+  const prevX = fp.x, prevY = fp.y, prevZ = fp.z;
+  fp.x += fp.vx * dt;
+  fp.z += fp.vz * dt;
+
+  const movOBBs = fpMovableOBBs();
+  resolveFPHorizontal(movOBBs);
+
+  // 垂直重力 + 地面与桌椅支撑面落脚检测 + 顶部净高/门头过梁防顶穿
+  fp.vy += FP_GRAV * dt;
+  fp.y += fp.vy * dt;
+
+  let groundY = 0;
+  const footOBB = { cx: fp.x, cz: fp.z, hx: FP_R * 0.85, hz: FP_R * 0.85, uxX: 1, uxZ: 0, uzX: 0, uzZ: 1, y0: -99, y1: 99 };
+  for (const b of movOBBs) {
+    if (b.y1 <= groundY || b.y1 + FP_H > FP_CEIL) continue;
+    if (prevY >= b.y1 - 0.22 && satMTV(footOBB, b, 0)) groundY = b.y1;
+  }
+  if (fp.y <= groundY) {
+    fp.y = groundY;
+    fp.vy = 0;
+    fp.onGround = true;
+  } else {
+    fp.onGround = false;
+  }
+
+  let ceilY = FP_CEIL;
+  for (const b of staticOBBs) {
+    if (/^Door_/.test(b.name) || b.y0 < fp.y + 1.1) continue;
+    if (satMTV(footOBB, b, 0)) ceilY = Math.min(ceilY, b.y0);
+  }
+  if (fp.y + FP_H > ceilY) {
+    fp.y = Math.max(groundY, ceilY - FP_H);
+    if (fp.vy > 0) fp.vy = 0;
+  }
+
+  // 脚步轻晃与奔跑动态视野
+  const speed = Math.hypot(fp.x - prevX, fp.z - prevZ) / dt;
+  let bobY = 0;
+  if (fp.onGround && speed > 0.25 && !reduceMotion) {
+    fp.bobT += dt * (sprinting ? 13.5 : 8.8);
+    bobY = Math.sin(fp.bobT) * (sprinting ? 0.048 : 0.025);
+  }
+  const targetFov = sprinting && speed > 3.2 ? 63 : 56;
+  if (Math.abs(targetFov - fp.fov) > 0.03) {
+    fp.fov += (targetFov - fp.fov) * Math.min(1, 9 * dt);
+    camera.fov = fp.fov;
+    camera.updateProjectionMatrix();
+  }
+
+  camera.position.set(fp.x, fp.y + FP_EYE + bobY, fp.z);
+  const cp = Math.cos(fp.pitch), sp = Math.sin(fp.pitch);
+  const lx = -Math.sin(fp.yaw) * cp, ly = sp, lz = -Math.cos(fp.yaw) * cp;
+  controls.target.set(camera.position.x + lx * 2, camera.position.y + ly * 2, camera.position.z + lz * 2);
+  camera.lookAt(controls.target);
+
+  if (Math.hypot(fp.x - prevX, fp.y - prevY, fp.z - prevZ) > 0.002 || fp.dragLook || document.pointerLockElement === cv) {
+    collab.broadcastCameraThrottled();
+  }
+  return true;
+}
+
 // ---------- 视图与显示切换 ----------
 document.getElementById('v-axo').onclick = () => goView('axo');
 document.getElementById('v-top').onclick = () => goView('top');
 document.getElementById('v-eye').onclick = () => goView('eye');
+document.getElementById('v-fp').onclick = () => enterFP();
 document.getElementById('v-tower').onclick = () => goView('tower');
+document.getElementById('btn-exit-fp').onclick = () => exitFP('axo');
 
 const spinBtn = document.getElementById('t-spin');
 spinBtn.onclick = () => {
@@ -4190,20 +4477,24 @@ addEventListener('resize', () => {
   redraw();
 });
 
-// ---------- 主渲染循环（按需渲染 + 动态视频/GIF 帧驱动 + 镜头防穿模） ----------
+// ---------- 主渲染循环（按需渲染 + 第一人称物理步进 + 动态视频/GIF 帧驱动 + 镜头防穿模） ----------
 renderer.setAnimationLoop(now => {
   if (camSaved) {
     camera.position.copy(camSaved);
     camSaved = null;
   }
-  if (tween) {
-    const k = Math.min(1, (now - tween.t0) / tween.dur), e = ease(k);
-    camera.position.lerpVectors(tween.p0, tween.p1, e);
-    controls.target.lerpVectors(tween.q0, tween.q1, e);
-    if (k >= 1) tween = null;
-    dirty = true;
+  if (fp.active) {
+    if (tickFP(now)) dirty = true;
+  } else {
+    if (tween) {
+      const k = Math.min(1, (now - tween.t0) / tween.dur), e = ease(k);
+      camera.position.lerpVectors(tween.p0, tween.p1, e);
+      controls.target.lerpVectors(tween.q0, tween.q1, e);
+      if (k >= 1) tween = null;
+      dirty = true;
+    }
+    if (controls.update()) dirty = true;
   }
-  if (controls.update()) dirty = true;
   if (collab.tickPeers(now)) dirty = true;
 
   // 检查可见的视频画板与 GIF 动图画板
@@ -4225,7 +4516,7 @@ renderer.setAnimationLoop(now => {
   if (!dirty) return;
   dirty = false;
 
-  applyCameraCollision();
+  if (!fp.active) applyCameraCollision();
 
   const showLamps = camera.position.y < 2.9;
   if (lamps.length && lamps[0].visible !== showLamps) for (const l of lamps) l.visible = showLamps;
