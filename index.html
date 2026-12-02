@@ -284,6 +284,80 @@
   }
   .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pick); }
 
+  /* ---------- 多人实时协作：在线成员胶囊、3D 光标、防冲突锁与弹窗 ---------- */
+  .presence-wrap { position: relative; pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #9aa5b1; flex: none; }
+  .live-dot.on { background: #2f9e44; box-shadow: 0 0 0 3px rgba(47, 158, 68, 0.2); }
+  .live-dot.local { background: #3f79a8; }
+  .avatars { display: inline-flex; align-items: center; }
+  .av {
+    width: 22px; height: 22px; border-radius: 50%; color: #fff; font: 600 10.5px/22px var(--font-text);
+    text-align: center; border: 2px solid #fff; margin-left: -6px; flex: none; user-select: none;
+  }
+  .av:first-child { margin-left: 0; }
+  .av.more { background: var(--ink); font-size: 10px; }
+  .presence-pop {
+    margin-top: 8px; width: min(268px, calc(100vw - 28px));
+    background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+    box-shadow: var(--shadow); display: grid; gap: 6px;
+  }
+  .p-sec-title { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+  .peer-list { display: grid; gap: 3px; max-height: 220px; overflow: auto; }
+  .peer-row {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 7px;
+    border: 0; background: transparent; color: var(--ink); font: 12.5px/1.2 var(--font-text);
+    text-align: left; cursor: pointer;
+  }
+  .peer-row:hover { background: rgba(28, 37, 48, 0.05); }
+  .peer-row.self { cursor: default; background: rgba(28, 37, 48, 0.03); }
+  .peer-meta { flex: 1; min-width: 0; }
+  .peer-meta b { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer-meta small { font-size: 11px; color: var(--muted); }
+  .peer-fly { font-size: 11px; color: var(--glass); font-weight: 500; white-space: nowrap; }
+  .p-foot { border-top: 1px solid var(--line); padding-top: 6px; display: flex; gap: 6px; }
+  .p-foot button {
+    flex: 1; font: 500 12px var(--font-text); color: var(--ink); background: #fff;
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; cursor: pointer;
+  }
+  .p-foot button:hover { border-color: var(--glass); }
+
+  .remote-cursor-tag {
+    pointer-events: none; user-select: none; transform: translate(12px, -12px);
+    font: 600 11px/1 var(--font-text); color: #fff; padding: 3px 7px; border-radius: 999px;
+    white-space: nowrap; box-shadow: 0 2px 8px rgba(28, 37, 48, 0.22);
+  }
+  .remote-lock-tag {
+    pointer-events: none; user-select: none;
+    font: 600 11px/1.1 var(--font-text); color: #fff; padding: 4px 8px; border-radius: 999px;
+    white-space: nowrap; box-shadow: 0 3px 10px rgba(28, 37, 48, 0.22);
+  }
+
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px;
+    background: rgba(28, 37, 48, 0.34); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .modal-card {
+    width: min(360px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 18px 16px; box-shadow: 0 18px 48px rgba(28, 37, 48, 0.24); display: grid; gap: 11px;
+  }
+  .modal-card h2 { margin: 0; font-size: 16px; }
+  .modal-desc { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .m-field { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+  .m-field input {
+    width: 100%; font: 13px var(--font-text); color: var(--ink); background: #f7f8fa;
+    border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px;
+  }
+  .m-field input:focus { outline: 2px solid var(--pick); outline-offset: -1px; background: #fff; }
+  .m-err { margin: 0; font-size: 12px; color: var(--danger); }
+  .m-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+  .m-acts button {
+    font: 500 13px var(--font-text); border-radius: 7px; padding: 8px 14px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  .m-acts button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .m-acts button.primary:hover { background: #2c3949; }
+
   /* ---------- 外部文件拖入遮罩 ---------- */
   #drop-mask {
     position: fixed; inset: 12px; z-index: 30; pointer-events: none;
@@ -331,11 +405,28 @@
           <summary>快捷键与操作指南</summary>
           <dl class="h-list">
             <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；触屏单指旋转、双指缩放</dd>
+            <dt>协同</dt><dd>右上角可查看在线成员，点击对方头像可一键飞到 TA 正在看的视角；实时同步 3D 光标与拖拽</dd>
             <dt>摆放</dt><dd>进入「编辑布局」后点选家具拖动；自带碰撞体积防穿墙/穿模，靠近自动对齐（Alt 忽略吸附）</dd>
             <dt>画板</dt><dd>点「＋ 画板」贴到任意墙/玻璃/桌面/地面，或直接把电脑里的图片、视频、GIF、PDF 拖进画面</dd>
             <dt>快捷键</dt><dd>R 旋转（Shift+R 反向） · Delete 收纳或删除 · ⌘/Ctrl+Z 撤回 · Esc 取消</dd>
           </dl>
         </details>
+      </section>
+    </div>
+
+    <div class="presence-wrap">
+      <button id="presence-pill" class="pill-card" type="button" aria-expanded="false" title="查看在线协作成员与云端同步状态">
+        <span id="live-dot" class="live-dot local"></span>
+        <span id="presence-avatars" class="avatars"></span>
+        <span id="presence-label">本机协作</span>
+      </button>
+      <section id="presence-pop" class="presence-pop" hidden aria-label="在线成员">
+        <div class="p-sec-title"><span id="presence-mode-txt">本机多标签实时同步</span><span id="presence-count">1 人在线</span></div>
+        <div id="peer-list" class="peer-list"></div>
+        <div class="p-foot">
+          <button id="btn-change-name" type="button">改昵称</button>
+          <button id="btn-cloud-cfg" type="button">☁️ 云端配置</button>
+        </div>
       </section>
     </div>
   </div>
@@ -358,6 +449,8 @@
         <button id="lay-export" type="button"><span>导出布局 (.json)</span></button>
         <button id="lay-import" type="button"><span>导入布局…</span></button>
         <button id="lay-reset" type="button"><span>恢复默认位置</span></button>
+        <div class="m-sep"></div>
+        <button id="btn-cloud-cfg-2" type="button"><span>☁️ 云端协作设置…</span></button>
       </div>
 
       <div class="bar" role="toolbar" aria-label="视图与空间工具">
@@ -402,6 +495,53 @@
 <input id="lay-file" type="file" accept=".json,application/json" hidden>
 <input id="board-file" type="file" accept="image/*,video/*,.gif,.pdf,application/pdf" hidden>
 
+<!-- 编辑口令与昵称弹窗 -->
+<div id="auth-modal" class="modal-mask" hidden>
+  <form id="auth-form" class="modal-card">
+    <h2 id="auth-title">进入团队协作编辑</h2>
+    <p id="auth-desc" class="modal-desc">输入你的昵称和团队编辑口令，验证后本浏览器会自动记住，下次无需重复输入。</p>
+    <label class="m-field">
+      <span>你的昵称（将显示在 3D 光标与在线列表中）</span>
+      <input id="auth-name" type="text" maxlength="14" placeholder="例如：小陈 / Nero" required>
+    </label>
+    <label id="auth-pass-wrap" class="m-field">
+      <span>团队编辑口令</span>
+      <input id="auth-pass" type="password" maxlength="40" placeholder="请输入编辑口令">
+    </label>
+    <p id="auth-err" class="m-err" hidden></p>
+    <div class="m-acts">
+      <button id="auth-cancel" type="button">取消</button>
+      <button id="auth-submit" class="primary" type="submit">确认进入</button>
+    </div>
+  </form>
+</div>
+
+<!-- 云端 Supabase 配置弹窗（未写进 cloud-config.js 时可临时填入连接测试） -->
+<div id="cloud-modal" class="modal-mask" hidden>
+  <form id="cloud-form" class="modal-card">
+    <h2>云端多人协作配置（Supabase）</h2>
+    <p class="modal-desc">在 <b>supabase.com</b> 免费建项并执行项目内的 <code>supabase-setup.sql</code> 后，填入以下公开配置即可开启跨设备实时协作（写入 <code>cloud-config.js</code> 可全员自动生效）。</p>
+    <label class="m-field">
+      <span>Project URL</span>
+      <input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co">
+    </label>
+    <label class="m-field">
+      <span>Anon Public Key</span>
+      <input id="cfg-key" type="text" placeholder="eyJhbGciOi...">
+    </label>
+    <label class="m-field">
+      <span>协作房间 ID</span>
+      <input id="cfg-room" type="text" value="yifu-18f" maxlength="32">
+    </label>
+    <div class="m-acts">
+      <button id="cfg-clear" type="button">切回本机</button>
+      <button id="cfg-cancel" type="button">取消</button>
+      <button class="primary" type="submit">保存并连接</button>
+    </div>
+  </form>
+</div>
+
+<script src="cloud-config.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -492,12 +632,15 @@ function showToast(msg, warn = false, ms = 2200) {
 
 const infoPop = document.getElementById('info-pop');
 const brandPill = document.getElementById('brand-pill');
+const presencePop = document.getElementById('presence-pop');
+const presencePill = document.getElementById('presence-pill');
 const viewPop = document.getElementById('view-pop');
 const editPop = document.getElementById('edit-pop');
 const btnViewOpt = document.getElementById('btn-view-opt');
 const btnEditMore = document.getElementById('btn-edit-more');
 function closePopovers(except = null) {
   if (except !== infoPop) { infoPop.hidden = true; brandPill.setAttribute('aria-expanded', 'false'); }
+  if (except !== presencePop) { presencePop.hidden = true; presencePill.setAttribute('aria-expanded', 'false'); }
   if (except !== viewPop) { viewPop.hidden = true; btnViewOpt.setAttribute('aria-expanded', 'false'); }
   if (except !== editPop) { editPop.hidden = true; btnEditMore.setAttribute('aria-expanded', 'false'); }
 }
@@ -509,6 +652,13 @@ brandPill.onclick = e => {
   brandPill.setAttribute('aria-expanded', String(open));
 };
 document.getElementById('info-close').onclick = () => closePopovers();
+presencePill.onclick = e => {
+  e.stopPropagation();
+  const open = presencePop.hidden;
+  closePopovers(presencePop);
+  presencePop.hidden = !open;
+  presencePill.setAttribute('aria-expanded', String(open));
+};
 btnViewOpt.onclick = e => {
   e.stopPropagation();
   const open = viewPop.hidden;
@@ -524,7 +674,7 @@ btnEditMore.onclick = e => {
   btnEditMore.setAttribute('aria-expanded', String(open));
 };
 addEventListener('pointerdown', e => {
-  if (!e.target.closest('.brand-wrap, .menu-pop, #btn-view-opt, #btn-edit-more')) closePopovers();
+  if (!e.target.closest('.brand-wrap, .presence-wrap, .menu-pop, #btn-view-opt, #btn-edit-more')) closePopovers();
 });
 
 function setUiMode(next, keepSelection = false) {
@@ -537,15 +687,23 @@ function setUiMode(next, keepSelection = false) {
     if (boardTool) setBoardTool(false);
     setTrayOpen(false);
     if (!keepSelection) select(null);
+    collab.setLock(null);
   } else if (selected) {
-    openBubble(selected);
-    placeBubble();
+    if (lockedByOther(selected)) {
+      showToast(`${lockedByOther(selected).name} 正在编辑此项`, true);
+      select(null);
+    } else {
+      openBubble(selected);
+      placeBubble();
+      collab.setLock(selected.name, false);
+    }
   }
+  collab.syncPresence();
   updateHandles();
   updateHelp();
   redraw();
 }
-document.getElementById('btn-enter-edit').onclick = () => setUiMode('edit', true);
+document.getElementById('btn-enter-edit').onclick = () => requestEnterEdit(true);
 document.getElementById('btn-exit-edit').onclick = () => setUiMode('browse', false);
 
 // ---------- 载入模型（兼容 HTTP base64 与本地双击 file:// 回退） ----------
@@ -820,6 +978,7 @@ async function load() {
     renderer.shadowMap.needsUpdate = true;
     goView(VIEWS[Q.get('view')] ? Q.get('view') : 'axo', true);
     status.hidden = true;
+    collab.init();
   } catch (err) {
     status.textContent = '模型载入失败（' + err.message + '），请刷新重试';
   }
@@ -1135,6 +1294,7 @@ function restoreLayout(json) {
   const o = JSON.parse(json);
   layout.pos = o.pos; layout.boards = o.boards;
   saveLayout(); applyLayout();
+  collab.replaceAll();
   const it = keep && (items.get(keep) || boardItems.get(keep));
   if (it && !it.stored && (it.kind !== 'board' || boardVisible(it))) select(it);
 }
@@ -1345,12 +1505,23 @@ const idb = (() => {
   return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)) };
 })();
 
-async function readStoredMedia(id) {
+async function readStoredMedia(id, mediaUrl = null) {
   if (memMedia.has(id)) return memMedia.get(id);
   try {
     const v = await idb.get(id);
     if (v) { memMedia.set(id, v); return v; }
   } catch { /* ignore */ }
+  if (mediaUrl) {
+    try {
+      const res = await fetch(mediaUrl);
+      if (res.ok) {
+        const blob = await res.blob();
+        memMedia.set(id, blob);
+        idb.set(id, blob).catch(() => {});
+        return blob;
+      }
+    } catch { /* ignore */ }
+  }
   return null;
 }
 
@@ -1406,6 +1577,7 @@ function createBoard(r) {
     parent: host ? r.parent : null,
     title: r.title || '画板',
     fit: r.fit || 'image',
+    mediaUrl: r.mediaUrl || null,
     muted: r.muted ?? true,
     loop: r.loop ?? true,
     paused: !!r.paused,
@@ -1426,13 +1598,17 @@ function boardRecord(b) {
   return {
     id: b.id, parent: b.parent, p: o.position.toArray().map(f), q: o.quaternion.toArray().map(f),
     w: +b.w.toFixed(4), h: +b.h.toFixed(4), fit: b.fit, mtype: b.mtype,
-    img: b.img || null, iw: b.iw || 0, ih: b.ih || 0, png: !!b.png, spin: b.spin || 0, title: b.title,
+    img: b.img || null, mediaUrl: b.mediaUrl || null, iw: b.iw || 0, ih: b.ih || 0, png: !!b.png, spin: b.spin || 0, title: b.title,
     muted: !!b.muted, loop: !!b.loop, paused: !!b.paused,
     page: b.page || 1, pages: b.pages || 1,
     text: b.text || '', bg: b.bg || '#ffffff', fontScale: b.fontScale || 1,
   };
 }
-function saveBoards() { layout.boards = [...boardItems.values()].map(boardRecord); saveLayout(); }
+function saveBoards(changedBoard = null) {
+  layout.boards = [...boardItems.values()].map(boardRecord);
+  saveLayout();
+  if (changedBoard) collab.commitBoard(changedBoard);
+}
 function rebuildBoards() {
   for (const b of boardItems.values()) {
     disposeBoardRuntime(b);
@@ -1480,10 +1656,11 @@ async function loadBoardContent(b) {
 async function loadBoardImage(b) {
   let base = texCache.get(b.img);
   if (!base) {
-    const raw = await readStoredMedia(b.img);
+    const raw = await readStoredMedia(b.img, b.mediaUrl);
     if (!raw) return;
     const url = typeof raw === 'string' ? raw : URL.createObjectURL(raw);
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.src = url;
     try { await img.decode(); } catch { if (typeof raw !== 'string') URL.revokeObjectURL(url); return; }
     if (typeof raw !== 'string') URL.revokeObjectURL(url);
@@ -1500,23 +1677,30 @@ async function loadBoardImage(b) {
 }
 
 async function loadBoardVideo(b) {
-  const raw = await readStoredMedia(b.img);
-  if (!raw || boardItems.get(b.name) !== b) return;
-  const blob = typeof raw === 'string' ? await (await fetch(raw)).blob() : raw;
-  const objUrl = URL.createObjectURL(blob);
+  const localRaw = await readStoredMedia(b.img, null);
+  if (!localRaw && !b.mediaUrl) return;
+  if (boardItems.get(b.name) !== b) return;
+  let srcUrl = null, objUrl = null;
+  if (localRaw) {
+    const blob = typeof localRaw === 'string' ? await (await fetch(localRaw)).blob() : localRaw;
+    objUrl = URL.createObjectURL(blob);
+    srcUrl = objUrl;
+  } else {
+    srcUrl = b.mediaUrl;   // 云端视频直接流式加载，无需先完整下载进内存
+  }
   const vid = document.createElement('video');
-  vid.src = objUrl;
+  vid.crossOrigin = 'anonymous';
+  vid.src = srcUrl;
   vid.playsInline = true;
   vid.loop = b.loop !== false;
   vid.muted = b.muted !== false;
   vid.preload = 'auto';
-  vid.crossOrigin = 'anonymous';
   await new Promise(res => {
     vid.onloadedmetadata = res;
     vid.onerror = res;
-    setTimeout(res, 2500);
+    setTimeout(res, 3500);
   });
-  if (boardItems.get(b.name) !== b) { URL.revokeObjectURL(objUrl); return; }
+  if (boardItems.get(b.name) !== b) { if (objUrl) URL.revokeObjectURL(objUrl); return; }
   if (vid.videoWidth && vid.videoHeight && (!b.iw || !b.ih)) {
     b.iw = vid.videoWidth; b.ih = vid.videoHeight;
     if (b.fit === 'image') fitToImage(b);
@@ -1539,7 +1723,7 @@ async function loadBoardVideo(b) {
 }
 
 async function loadBoardGif(b) {
-  const raw = await readStoredMedia(b.img);
+  const raw = await readStoredMedia(b.img, b.mediaUrl);
   if (!raw || boardItems.get(b.name) !== b) return;
   const blob = typeof raw === 'string' ? await (await fetch(raw)).blob() : raw;
   if ('ImageDecoder' in window) {
@@ -1604,7 +1788,7 @@ async function getPdfLib() {
 }
 
 async function loadBoardPdf(b) {
-  const raw = await readStoredMedia(b.img);
+  const raw = await readStoredMedia(b.img, b.mediaUrl);
   if (!raw || boardItems.get(b.name) !== b) return;
   try {
     const pdfjs = await getPdfLib();
@@ -1964,10 +2148,10 @@ function createBoardAt(hit, autoSelect = true) {
     w = Math.max(BOARD_MIN, Math.min(w, (rc.u1 - rc.u0) * 0.9));
     h = Math.max(BOARD_MIN, Math.min(h, (rc.v1 - rc.v0) * 0.9));
   }
-  const b = createBoard({ id, parent: null, p: [0, 0, 0], q: [0, 0, 0, 1], w, h, fit: 'image', mtype: 'empty', img: null, iw: 0, ih: 0, spin: 0 });
+  const b = createBoard({ id, parent: null, p: [0, 0, 0], q: [0, 0, 0, 1], w, h, fit: 'image', mtype: 'empty', img: null, mediaUrl: null, iw: 0, ih: 0, spin: 0 });
   placeBoardAt(b, hit);
   attachToHost(b, hit.host);
-  saveBoards();
+  saveBoards(b);
   setBoardTool(false);
   if (autoSelect) select(b);
   return b;
@@ -2035,6 +2219,7 @@ function resizeMove(e) {
   const c = drag.anchor.clone().addScaledVector(drag.X, drag.sx * b.w / 2).addScaledVector(drag.Y, drag.sy * b.h / 2);
   b.obj.position.copy(b.obj.parent.worldToLocal(c));
   drag.moved = true;
+  collab.broadcastBoardDrag(b);
   if (selected === b) refreshBoardFields(b);
   redraw();
 }
@@ -2042,19 +2227,24 @@ function resizeMove(e) {
 function startBoardMove(b) {
   const g = b.obj.worldToLocal(pick.lastPoint ? pick.lastPoint.clone() : b.obj.getWorldPosition(new THREE.Vector3()));
   drag = { it: b, board: true, gu: g.x * b.w, gv: g.y * b.h, host: null, before: snap(), moved: false };
+  collab.setLock(b.name, true);
 }
 function boardMove(e) {
   const hit = surfaceHit(e);
   if (!hit) return;
   placeBoardAt(drag.it, hit, drag.gu, drag.gv, e.altKey);
   drag.host = hit.host; drag.moved = true;
+  collab.broadcastBoardDrag(drag.it);
   redraw();
 }
 
-// ---------- 文件上传与直接拖放支持（图片 / 视频 / GIF / PDF） ----------
+// ---------- 文件上传与直接拖放支持（图片 / 视频 / GIF / PDF，支持自动上传云存储同步全员） ----------
 const boardFile = document.getElementById('board-file');
 let uploadFor = null;
-function chooseMedia(b) { uploadFor = b; boardFile.click(); }
+function chooseMedia(b) {
+  if (lockedByOther(b)) { showToast(`${lockedByOther(b).name} 正在编辑此画板`, true); return; }
+  uploadFor = b; boardFile.click();
+}
 boardFile.onchange = async () => {
   const f = boardFile.files[0], b = uploadFor;
   boardFile.value = ''; uploadFor = null;
@@ -2078,28 +2268,45 @@ async function applyFileToBoard(b, file) {
   try {
     const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     pushHistory(snap());
+    let uploadBlob = file, uploadExt = ext || 'bin', uploadMime = file.type || 'application/octet-stream';
     if (isVideo) {
       memMedia.set(id, file);
       await idb.set(id, file).catch(() => {});
-      Object.assign(b, { mtype: 'video', img: id, iw: 0, ih: 0, png: false, paused: false, muted: false, loop: true, title: name });
+      Object.assign(b, { mtype: 'video', img: id, mediaUrl: null, iw: 0, ih: 0, png: false, paused: false, muted: false, loop: true, title: name });
     } else if (isGif) {
       memMedia.set(id, file);
       await idb.set(id, file).catch(() => {});
-      Object.assign(b, { mtype: 'gif', img: id, iw: 0, ih: 0, png: true, paused: false, title: name });
+      Object.assign(b, { mtype: 'gif', img: id, mediaUrl: null, iw: 0, ih: 0, png: true, paused: false, title: name });
     } else if (isPdf) {
       memMedia.set(id, file);
       await idb.set(id, file).catch(() => {});
-      Object.assign(b, { mtype: 'pdf', img: id, iw: 0, ih: 0, png: false, page: 1, pages: 1, title: name });
+      Object.assign(b, { mtype: 'pdf', img: id, mediaUrl: null, iw: 0, ih: 0, png: false, page: 1, pages: 1, title: name });
     } else {
       const { url, w, h, png } = await downscaleImage(file, 2048);
       memMedia.set(id, url);
       await idb.set(id, url).catch(() => {});
-      Object.assign(b, { mtype: 'image', img: id, iw: w, ih: h, png, title: name });
+      uploadBlob = await (await fetch(url)).blob();
+      uploadExt = png ? 'png' : 'jpg';
+      uploadMime = png ? 'image/png' : 'image/jpeg';
+      Object.assign(b, { mtype: 'image', img: id, mediaUrl: null, iw: w, ih: h, png, title: name });
       if (b.fit === 'image') fitToImage(b);
     }
-    saveBoards();
+    saveBoards(b);
     await loadBoardContent(b);
     if (selected === b) { openBubble(b); placeBubble(); }
+
+    // 若已接入 Supabase 云端：后台上传媒体至 Storage 并广播给其他协作成员
+    if (collab.isCloud) {
+      showToast('正在上传媒体到云端，以便其他人同步查看…', false, 4000);
+      const url = await collab.uploadMedia(id, uploadBlob, uploadExt, uploadMime);
+      if (url && boardItems.get(b.name) === b && b.img === id) {
+        b.mediaUrl = url;
+        saveBoards(b);
+        showToast('媒体已同步到云端');
+      } else if (!url) {
+        showToast('云端媒体上传失败（请检查文件是否超过 50MB 或 Storage 权限）', true, 3500);
+      }
+    }
   } catch {
     showToast('文件读取失败，请换一个文件重试', true);
   }
@@ -2147,11 +2354,16 @@ addEventListener('drop', async e => {
   const f = e.dataTransfer?.files?.[0];
   if (!f) return;
   e.preventDefault();
-  if (/\.json$/i.test(f.name)) { await importLayoutFile(f); return; }
+  if (/\.json$/i.test(f.name)) {
+    if (!(await requestEnterEdit(false))) return;
+    await importLayoutFile(f);
+    return;
+  }
   if (mode === 'tower') goView('axo', true);
-  if (uiMode !== 'edit') setUiMode('edit');
+  if (uiMode !== 'edit' && !(await requestEnterEdit(false))) return;
   const picked = pick(e);
   if (picked?.kind === 'board') {
+    if (lockedByOther(picked)) { showToast(`${lockedByOther(picked).name} 正在编辑此画板`, true); return; }
     select(picked);
     await applyFileToBoard(picked, f);
     return;
@@ -2244,6 +2456,7 @@ function applyLayout() {
 function saveItem(it) {
   layout.pos[it.name] = { x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4), s: it.stored ? 1 : 0 };
   saveLayout();
+  collab.commitItemPos(it);
 }
 function refreshPickables() { pickRoots = [...items.values()].filter(i => !i.stored).map(i => i.obj); }
 function updateCounts() {
@@ -2324,7 +2537,14 @@ function placeBubble() {
 
 function select(it) {
   if (selected === it) return;
-  if (selected) tint(selected.obj, 0);
+  if (it && uiMode === 'edit' && lockedByOther(it)) {
+    showToast(`${lockedByOther(it).name} 正在编辑此项，请稍候`, true);
+    return;
+  }
+  if (selected) {
+    const lk = lockedByOther(selected);
+    if (lk) tintPeer(selected.obj, lk.color); else tint(selected.obj, 0);
+  }
   selected = it;
   if (it) {
     tint(it.obj, 2);
@@ -2332,7 +2552,8 @@ function select(it) {
     placeBubble();
   }
   bubble.visible = !!it;
-  if (hovered && hovered !== selected) tint(hovered.obj, 1);
+  if (hovered && hovered !== selected && !lockedByOther(hovered)) tint(hovered.obj, 1);
+  if (uiMode === 'edit') collab.setLock(it ? it.name : null, false);
   cv.style.cursor = '';
   updateHandles();
   updateHelp();
@@ -2378,7 +2599,7 @@ function renderBrowseBubble(it) {
       <div class="b-acts"><button type="button" class="b-go-edit">✎ 编辑此项</button></div>`;
   }
   bubbleEl.querySelector('.icon-x').onclick = () => select(null);
-  bubbleEl.querySelector('.b-go-edit').onclick = () => setUiMode('edit', true);
+  bubbleEl.querySelector('.b-go-edit').onclick = () => requestEnterEdit(true);
 }
 
 function renderFurnitureBubble(it) {
@@ -2420,6 +2641,7 @@ function renderFurnitureBubble(it) {
     el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
       layout.info[it.name] = { ...(layout.info[it.name] || {}), [el.dataset.k]: el.value.trim() };
       saveLayout();
+      collab.commitItemInfoDebounced(it);
       title.textContent = displayName(it);
       renderTray();
     });
@@ -2468,7 +2690,7 @@ function bindMediaControls(b) {
     btn.onclick = async () => {
       const next = THREE.MathUtils.clamp((b.page || 1) + (+btn.dataset.p), 1, b.pages || 1);
       if (next === b.page) return;
-      b.page = next; saveBoards();
+      b.page = next; saveBoards(uiMode === 'edit' ? b : null);
       await loadBoardPdf(b);
     };
   });
@@ -2495,7 +2717,7 @@ function renderBoardBubble(b) {
     bubbleEl.querySelector('[data-pick="text"]').onclick = () => {
       pushHistory(snap());
       Object.assign(b, { mtype: 'text', text: '', bg: '#fff3bf', fontScale: 1, title: '文字看板' });
-      renderTextBoard(b); saveBoards(); openBubble(b); placeBubble();
+      renderTextBoard(b); saveBoards(b); openBubble(b); placeBubble();
       bubbleEl.querySelector('textarea')?.focus();
     };
     bubbleEl.querySelector('[data-a="store"]').onclick = () => deleteBoard(b);
@@ -2582,8 +2804,8 @@ function renderBoardBubble(b) {
   if (toTxt) toTxt.onclick = () => {
     pushHistory(snap());
     disposeBoardRuntime(b);
-    Object.assign(b, { mtype: 'text', img: null, text: b.text || '', bg: b.bg || '#fff3bf', title: '文字看板' });
-    renderTextBoard(b); saveBoards(); openBubble(b); placeBubble();
+    Object.assign(b, { mtype: 'text', img: null, mediaUrl: null, text: b.text || '', bg: b.bg || '#fff3bf', title: '文字看板' });
+    renderTextBoard(b); saveBoards(b); openBubble(b); placeBubble();
   };
 
   const txtIn = bubbleEl.querySelector('[data-txt]');
@@ -2591,18 +2813,18 @@ function renderBoardBubble(b) {
     txtIn.oninput = () => {
       b.text = txtIn.value;
       b.title = txtIn.value.trim().split('\n')[0]?.slice(0, 14) || '文字看板';
-      renderTextBoard(b); saveBoards();
+      renderTextBoard(b); saveBoards(); collab.commitBoardDebounced(b);
     };
   }
   bubbleEl.querySelectorAll('[data-bg]').forEach(sw => sw.onclick = () => {
     pushHistory(snap());
     b.bg = sw.dataset.bg;
-    renderTextBoard(b); saveBoards(); openBubble(b);
+    renderTextBoard(b); saveBoards(b); openBubble(b);
   });
   bubbleEl.querySelectorAll('[data-fs]').forEach(fb => fb.onclick = () => {
     pushHistory(snap());
     b.fontScale = +fb.dataset.fs;
-    renderTextBoard(b); saveBoards(); openBubble(b);
+    renderTextBoard(b); saveBoards(b); openBubble(b);
   });
 
   const foldBtn = bubbleEl.querySelector('.b-fold-btn');
@@ -2620,7 +2842,7 @@ function renderBoardBubble(b) {
     pushHistory(snap());
     b.fit = btn.dataset.fit;
     if (b.fit === 'image') fitToImage(b); else fitTexture(b);
-    saveBoards(); openBubble(b); placeBubble(); redraw();
+    saveBoards(b); openBubble(b); placeBubble(); redraw();
   });
   bubbleEl.querySelectorAll('[data-d]').forEach(inp => {
     inp.onchange = () => {
@@ -2630,7 +2852,7 @@ function renderBoardBubble(b) {
       if (inp.dataset.d === 'w') setBoardSize(b, v, lock ? v / a : b.h);
       else setBoardSize(b, lock ? v * a : b.w, v);
       ensureInside(b, true);
-      saveBoards();
+      saveBoards(b);
       if (before !== snap()) pushHistory(before);
       refreshBoardFields(b); placeBubble(); redraw();
     };
@@ -2649,6 +2871,7 @@ function refreshBoardFields(b) {
 }
 
 function deleteBoard(b) {
+  if (lockedByOther(b)) { showToast(`${lockedByOther(b).name} 正在编辑此画板`, true); return; }
   pushHistory(snap());
   if (selected === b) select(null);
   if (hovered === b) hovered = null;
@@ -2656,16 +2879,19 @@ function deleteBoard(b) {
   b.obj.removeFromParent();
   b.obj.material.dispose();
   boardItems.delete(b.name);
-  saveBoards(); redraw();
+  saveBoards();
+  collab.deleteBoard(b.id);
+  redraw();
 }
 
 // ---------- 旋转（带碰撞体积检测与自动微推避让） ----------
 function rotateItem(it, deg) {
+  if (lockedByOther(it)) { showToast(`${lockedByOther(it).name} 正在编辑此项`, true); return; }
   if (it.kind === 'board') {
     if (!drag) pushHistory(snap());
     it.spin = ((it.spin || 0) + deg) % 360;
     it.obj.rotateZ(THREE.MathUtils.degToRad(deg));
-    if (!drag) { ensureInside(it, true); saveBoards(); if (selected === it) refreshBoardFields(it); }
+    if (!drag) { ensureInside(it, true); saveBoards(it); if (selected === it) refreshBoardFields(it); }
     redraw();
     return;
   }
@@ -2700,6 +2926,7 @@ function rotateItem(it, deg) {
 
 function store(it, record = true) {
   if (it.kind === 'board') return deleteBoard(it);
+  if (lockedByOther(it)) { showToast(`${lockedByOther(it).name} 正在编辑此项`, true); return; }
   if (record) pushHistory(snap());
   if (selected === it || (selected?.kind === 'board' && selected.parent === it.name)) select(null);
   if (hovered === it) { tint(it.obj, 0); hovered = null; }
@@ -2775,6 +3002,7 @@ function placeMove(e) {
     if (selected !== it) select(it);
     tint(it.obj, placing.blocked ? 3 : 2);
     placeBubble();
+    collab.broadcastDrag(it);
   } else {
     placing.blocked = false;
     hideGuides();
@@ -2839,6 +3067,7 @@ cv.addEventListener('pointerdown', e => {
     return;
   }
   if (it && it === selected) {
+    if (lockedByOther(it)) { showToast(`${lockedByOther(it).name} 正在编辑此项`, true); return; }
     const p = floorPoint(e);
     if (!p) return;
     const r = yaw(it.obj.quaternion);
@@ -2850,6 +3079,7 @@ cv.addEventListener('pointerdown', e => {
       lastValid: { x: it.obj.position.x, z: it.obj.position.z, r },
       blocked: false,
     };
+    collab.setLock(it.name, true);
     showGrid(true);
     if (!trayOpen) { trayEl.classList.remove('closed'); trayEl.classList.add('peek'); }
     updateHelp();
@@ -2859,6 +3089,7 @@ cv.addEventListener('pointerdown', e => {
 }, { capture: true });
 
 cv.addEventListener('pointermove', e => {
+  collab.broadcastCursorFromEvent(e);
   if (drag?.resize) { resizeMove(e); return; }
   if (drag?.board) { boardMove(e); return; }
   if (boardTool) { ghostMove(e); return; }
@@ -2896,6 +3127,7 @@ cv.addEventListener('pointermove', e => {
       }
     }
     drag.it.obj.updateMatrixWorld(true);
+    collab.broadcastDrag(drag.it);
     trayEl.classList.toggle('hot', isOverTray);
     updateHelp();
     shadowsDirty(); redraw();
@@ -2910,7 +3142,8 @@ function endDrag(e) {
     drag = null;
     controls.enabled = true;
     if (d.board && d.moved) attachToHost(d.it, d.host);
-    if (d.moved) { saveBoards(); if (d.before !== snap()) pushHistory(d.before); }
+    if (d.moved) { saveBoards(d.it); if (d.before !== snap()) pushHistory(d.before); }
+    collab.setLock(selected ? selected.name : null, false);
     updateHelp(); redraw();
     return;
   }
@@ -2937,6 +3170,7 @@ function endDrag(e) {
     saveItem(it);
   }
   if (moved && before !== snap()) pushHistory(before);
+  collab.setLock(selected ? selected.name : null, false);
   updateHelp();
   shadowsDirty(); redraw();
 }
@@ -2966,9 +3200,12 @@ function hoverAt(e) {
   if (pickHandle(e)) { cv.style.cursor = 'nwse-resize'; return; }
   const it = pick(e);
   if (it !== hovered) {
-    if (hovered && hovered !== selected) tint(hovered.obj, 0);
+    if (hovered && hovered !== selected) {
+      const lk = lockedByOther(hovered);
+      if (lk) tintPeer(hovered.obj, lk.color); else tint(hovered.obj, 0);
+    }
     hovered = it;
-    if (it && it !== selected) tint(it.obj, 1);
+    if (it && it !== selected && !lockedByOther(it)) tint(it.obj, 1);
     redraw();
   }
   cv.style.cursor = !it ? '' : (uiMode === 'edit' && it === selected) ? 'move' : 'pointer';
@@ -3037,6 +3274,7 @@ async function importLayoutFile(f) {
     }
     layout = { pos: v.pos || {}, info: v.info || {}, boards: v.boards || [] };
     saveLayout(); select(null); applyLayout();
+    collab.replaceAll();
     showToast('布局已导入');
   } catch {
     showToast('该文件不是有效的布局 JSON', true);
@@ -3049,8 +3287,735 @@ document.getElementById('lay-reset').onclick = () => {
   pushHistory(snap());
   layout.pos = {};
   saveLayout(); select(null); applyLayout();
+  collab.resetPositions();
   showToast('已恢复默认家具位置');
 };
+
+// ================= 多人实时协作引擎（Supabase 云端 + 本机多标签 BroadcastChannel 回退） =================
+const AUTH_KEY = 'yifu-office-auth-v1';
+const CLOUD_KEY = 'yifu-office-cloud-v1';
+const PEER_COLORS = ['#2f9e44', '#1c7ed6', '#7950f2', '#e64980', '#0ca678', '#0b7285', '#d6336c', '#5c7cfa'];
+
+function loadAuth() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || '{}'); } catch { return {}; }
+}
+function saveAuth(a) {
+  try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch { /* ignore */ }
+}
+function getCloudConfig() {
+  const fileCfg = window.OFFICE_CLOUD || {};
+  if (fileCfg.supabaseUrl && fileCfg.supabaseAnonKey) {
+    return { supabaseUrl: fileCfg.supabaseUrl.trim(), supabaseAnonKey: fileCfg.supabaseAnonKey.trim(), room: (fileCfg.room || 'yifu-18f').trim(), fromFile: true };
+  }
+  try {
+    const loc = JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}');
+    if (loc.supabaseUrl && loc.supabaseAnonKey) {
+      return { supabaseUrl: loc.supabaseUrl.trim(), supabaseAnonKey: loc.supabaseAnonKey.trim(), room: (loc.room || 'yifu-18f').trim(), fromFile: false };
+    }
+  } catch { /* ignore */ }
+  return { supabaseUrl: '', supabaseAnonKey: '', room: (fileCfg.room || 'yifu-18f').trim(), fromFile: false };
+}
+
+let myAuth = loadAuth();
+if (!myAuth.color) {
+  myAuth.color = PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)];
+  saveAuth(myAuth);
+}
+const myPeerId = 'p' + Math.random().toString(36).slice(2, 9);
+const myDisplayName = () => myAuth.name || ('访客-' + myPeerId.slice(-3).toUpperCase());
+
+const remotePeers = new Map();     // peerId → { id, name, color, editing, cam, targetPos, curPos, cursorObj, lastCursorAt, lastSeen }
+const remoteLocks = new Map();     // itemId → { peerId, name, color, dragging, badge }
+const peerMatCache = new Map();    // color → LineBasicMaterial
+
+function lockedByOther(it) {
+  if (!it) return null;
+  const lk = remoteLocks.get(it.name);
+  return lk && lk.peerId !== myPeerId ? lk : null;
+}
+
+function tintPeer(obj, hexColor) {
+  if (obj.userData.board) {
+    let lm = peerMatCache.get(hexColor);
+    if (!lm) {
+      lm = new THREE.LineBasicMaterial({ color: hexColor, depthTest: false, transparent: true, toneMapped: false });
+      peerMatCache.set(hexColor, lm);
+    }
+    obj.userData.frame.visible = true;
+    obj.userData.frame.material = lm;
+    return;
+  }
+  const col = new THREE.Color(hexColor);
+  const key = 'peerMat_' + hexColor;
+  obj.traverse(m => {
+    if (!m.isMesh || m.userData.board) return;
+    const base = m.userData.baseMat || (m.userData.baseMat = m.material);
+    if (!m.userData[key]) {
+      const c = base.clone();
+      if (c.color) c.color.lerp(col, 0.55);
+      if (c.emissive) { c.emissive.copy(col); c.emissiveIntensity = 0.25; }
+      m.userData[key] = c;
+    }
+    m.material = m.userData[key];
+  });
+}
+
+function makeCursor3D(peer) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.085, 0.125, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide })
+  );
+  const dot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.085, 24),
+    new THREE.MeshBasicMaterial({ color: peer.color, depthTest: false, transparent: true, opacity: 0.95, toneMapped: false, side: THREE.DoubleSide })
+  );
+  ring.renderOrder = 34; dot.renderOrder = 35;
+  const tagEl = document.createElement('div');
+  tagEl.className = 'remote-cursor-tag';
+  tagEl.style.background = peer.color;
+  tagEl.textContent = peer.name;
+  const tag = new CSS2DObject(tagEl);
+  g.add(ring, dot, tag);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, tagEl };
+}
+
+function ensurePeer(data) {
+  if (!data || !data.id || data.id === myPeerId) return null;
+  let p = remotePeers.get(data.id);
+  if (!p) {
+    p = {
+      id: data.id,
+      name: data.name || '成员',
+      color: data.color || PEER_COLORS[0],
+      editing: !!data.editing,
+      cam: data.cam || null,
+      targetPos: new THREE.Vector3(),
+      curPos: new THREE.Vector3(),
+      hasCursor: false,
+      lastCursorAt: 0,
+      lastSeen: performance.now(),
+      cursorObj: null,
+    };
+    p.cursorObj = makeCursor3D(p);
+    remotePeers.set(data.id, p);
+  } else {
+    if (data.name) { p.name = data.name; p.cursorObj.tagEl.textContent = data.name; }
+    if (data.color) { p.color = data.color; p.cursorObj.tagEl.style.background = data.color; }
+    if (typeof data.editing === 'boolean') p.editing = data.editing;
+    if (data.cam) p.cam = data.cam;
+    p.lastSeen = performance.now();
+  }
+  return p;
+}
+
+function removePeer(peerId) {
+  const p = remotePeers.get(peerId);
+  if (p) {
+    if (p.cursorObj) scene.remove(p.cursorObj.group);
+    remotePeers.delete(peerId);
+  }
+  for (const [itemId, lk] of [...remoteLocks.entries()]) {
+    if (lk.peerId === peerId) clearRemoteLock(itemId);
+  }
+  renderPresenceUI();
+  redraw();
+}
+
+function clearRemoteLock(itemId) {
+  const lk = remoteLocks.get(itemId);
+  if (!lk) return;
+  if (lk.badge) scene.remove(lk.badge);
+  remoteLocks.delete(itemId);
+  const it = items.get(itemId) || boardItems.get(itemId);
+  if (it) {
+    if (selected === it) tint(it.obj, 2);
+    else if (hovered === it) tint(it.obj, 1);
+    else tint(it.obj, 0);
+  }
+  redraw();
+}
+
+function setRemoteLock(peerId, name, color, itemId, dragging) {
+  for (const [k, lk] of [...remoteLocks.entries()]) {
+    if (lk.peerId === peerId && k !== itemId) clearRemoteLock(k);
+  }
+  if (!itemId) return;
+  const it = items.get(itemId) || boardItems.get(itemId);
+  if (!it) return;
+  let lk = remoteLocks.get(itemId);
+  if (!lk || lk.peerId !== peerId) {
+    if (lk?.badge) scene.remove(lk.badge);
+    const el = document.createElement('div');
+    el.className = 'remote-lock-tag';
+    el.style.background = color;
+    const badge = new CSS2DObject(el);
+    scene.add(badge);
+    lk = { peerId, name, color, dragging: !!dragging, badge, el };
+    remoteLocks.set(itemId, lk);
+  }
+  lk.name = name; lk.color = color; lk.dragging = !!dragging;
+  lk.el.style.background = color;
+  lk.el.textContent = `${name} ${dragging ? '正在移动' : '正在编辑'}`;
+  if (selected === it && uiMode === 'edit') select(null);
+  tintPeer(it.obj, color);
+  updateLockBadgePos(itemId, lk);
+  redraw();
+}
+
+const _lb = new THREE.Box3(), _lc = new THREE.Vector3();
+function updateLockBadgePos(itemId, lk) {
+  const it = items.get(itemId) || boardItems.get(itemId);
+  if (!it || !it.obj.visible || mode !== 'office') { lk.badge.visible = false; return; }
+  _lb.makeEmpty();
+  if (it.kind === 'board') _lb.setFromObject(it.obj);
+  else it.obj.traverse(m => { if (m.isMesh && !m.userData.board) _lb.expandByObject(m); });
+  if (_lb.isEmpty()) { lk.badge.visible = false; return; }
+  _lb.getCenter(_lc);
+  lk.badge.position.set(_lc.x, _lb.max.y + 0.25, _lc.z);
+  lk.badge.visible = true;
+}
+
+function flyToPeer(p) {
+  if (!p?.cam || Math.hypot(p.cam.p[0] - p.cam.t[0], p.cam.p[1] - p.cam.t[1], p.cam.p[2] - p.cam.t[2]) < 0.2) {
+    showToast(`${p?.name || '对方'} 尚未上报视角`); return;
+  }
+  closePopovers();
+  setMode(p.cam.mode === 'tower' ? 'tower' : 'office');
+  document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  const p1 = new THREE.Vector3().fromArray(p.cam.p);
+  const q1 = new THREE.Vector3().fromArray(p.cam.t);
+  if (reduceMotion) {
+    camera.position.copy(p1); controls.target.copy(q1); controls.update(); tween = null;
+  } else {
+    tween = { t0: performance.now(), dur: 850, p0: camera.position.clone(), q0: controls.target.clone(), p1, q1 };
+  }
+  showToast(`已切换到 ${p.name} 的视角`);
+  redraw();
+}
+
+function renderPresenceUI() {
+  const all = [
+    { id: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', self: true },
+    ...[...remotePeers.values()].map(p => ({ ...p, self: false })),
+  ];
+  const dot = document.getElementById('live-dot');
+  dot.className = 'live-dot ' + (collab.isCloud ? 'on' : 'local');
+  const avWrap = document.getElementById('presence-avatars');
+  avWrap.innerHTML = all.slice(0, 4).map(u => `<span class="av" style="background:${u.color}" title="${esc(u.name)}">${esc(u.name.slice(0, 1))}</span>`).join('')
+    + (all.length > 4 ? `<span class="av more">+${all.length - 4}</span>` : '');
+  document.getElementById('presence-label').textContent = collab.isCloud ? `${all.length} 人在线` : (all.length > 1 ? `本机 ${all.length} 端` : '本机协作');
+  document.getElementById('presence-mode-txt').textContent = collab.isCloud ? `云端房间 · ${collab.room}` : '本机模式（多标签可实时同步）';
+  document.getElementById('presence-count').textContent = `${all.length} 人在线`;
+
+  const list = document.getElementById('peer-list');
+  list.replaceChildren();
+  for (const u of all) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'peer-row' + (u.self ? ' self' : '');
+    btn.innerHTML = `
+      <span class="av" style="background:${u.color};margin:0">${esc(u.name.slice(0, 1))}</span>
+      <span class="peer-meta"><b>${esc(u.name)}${u.self ? '（我）' : ''}</b><small>${u.editing ? '正在编辑布局' : '浏览中'}</small></span>
+      ${u.self ? '' : '<span class="peer-fly">看TA视角 →</span>'}`;
+    if (!u.self) btn.onclick = () => flyToPeer(remotePeers.get(u.id));
+    list.append(btn);
+  }
+}
+
+// ---------- 编辑口令 / 改昵称弹窗 ----------
+const authModal = document.getElementById('auth-modal');
+const authForm = document.getElementById('auth-form');
+const authName = document.getElementById('auth-name');
+const authPass = document.getElementById('auth-pass');
+const authPassWrap = document.getElementById('auth-pass-wrap');
+const authErr = document.getElementById('auth-err');
+const authSubmit = document.getElementById('auth-submit');
+let authResolver = null;
+let authOnlyName = false;
+
+function openAuthDialog(onlyName = false) {
+  authOnlyName = onlyName;
+  document.getElementById('auth-title').textContent = onlyName ? '设置协作昵称' : '进入团队协作编辑';
+  document.getElementById('auth-desc').textContent = onlyName
+    ? '设置后将实时显示在你的 3D 光标与在线成员列表中。'
+    : '输入你的昵称和团队编辑口令，验证通过后本浏览器将自动记住。';
+  authPassWrap.hidden = onlyName || !collab.isCloud;
+  authPass.required = !onlyName && collab.isCloud;
+  authName.value = myAuth.name || '';
+  authPass.value = myAuth.pass || '';
+  authErr.hidden = true;
+  authModal.hidden = false;
+  setTimeout(() => (authName.value ? authPass : authName).focus(), 30);
+  return new Promise(res => { authResolver = res; });
+}
+
+document.getElementById('auth-cancel').onclick = () => {
+  authModal.hidden = true;
+  if (authResolver) { const r = authResolver; authResolver = null; r(false); }
+};
+authForm.onsubmit = async e => {
+  e.preventDefault();
+  const name = authName.value.trim();
+  if (!name) return;
+  authErr.hidden = true;
+  if (!authOnlyName && collab.isCloud) {
+    const pass = authPass.value;
+    authSubmit.disabled = true; authSubmit.textContent = '验证中…';
+    const ok = await collab.verifyPass(pass);
+    authSubmit.disabled = false; authSubmit.textContent = '确认进入';
+    if (!ok) {
+      authErr.textContent = '编辑口令不正确，请向团队管理员确认';
+      authErr.hidden = false;
+      authPass.focus(); authPass.select();
+      return;
+    }
+    myAuth.pass = pass;
+  }
+  myAuth.name = name;
+  saveAuth(myAuth);
+  authModal.hidden = true;
+  collab.syncPresence();
+  renderPresenceUI();
+  if (authResolver) { const r = authResolver; authResolver = null; r(true); }
+};
+
+async function requestEnterEdit(keepSelection = true) {
+  if (uiMode === 'edit') return true;
+  if (collab.isCloud && !collab.passVerified) {
+    if (myAuth.name && myAuth.pass) {
+      const ok = await collab.verifyPass(myAuth.pass);
+      if (ok) { setUiMode('edit', keepSelection); return true; }
+    }
+    const granted = await openAuthDialog(false);
+    if (!granted) return false;
+  }
+  setUiMode('edit', keepSelection);
+  return true;
+}
+
+document.getElementById('btn-change-name').onclick = () => { closePopovers(); openAuthDialog(true); };
+
+// ---------- 云端配置弹窗 ----------
+const cloudModal = document.getElementById('cloud-modal');
+function openCloudModal() {
+  closePopovers();
+  const cfg = getCloudConfig();
+  document.getElementById('cfg-url').value = cfg.supabaseUrl;
+  document.getElementById('cfg-key').value = cfg.supabaseAnonKey;
+  document.getElementById('cfg-room').value = cfg.room || 'yifu-18f';
+  cloudModal.hidden = false;
+}
+document.getElementById('btn-cloud-cfg').onclick = openCloudModal;
+document.getElementById('btn-cloud-cfg-2').onclick = openCloudModal;
+document.getElementById('cfg-cancel').onclick = () => { cloudModal.hidden = true; };
+document.getElementById('cfg-clear').onclick = () => {
+  localStorage.removeItem(CLOUD_KEY);
+  cloudModal.hidden = true;
+  location.reload();
+};
+document.getElementById('cloud-form').onsubmit = e => {
+  e.preventDefault();
+  const supabaseUrl = document.getElementById('cfg-url').value.trim();
+  const supabaseAnonKey = document.getElementById('cfg-key').value.trim();
+  const room = document.getElementById('cfg-room').value.trim() || 'yifu-18f';
+  if (!supabaseUrl || !supabaseAnonKey) { showToast('请填写完整的 Project URL 和 Anon Key', true); return; }
+  localStorage.setItem(CLOUD_KEY, JSON.stringify({ supabaseUrl, supabaseAnonKey, room }));
+  cloudModal.hidden = true;
+  location.reload();
+};
+
+// ---------- 协同传输层（Supabase Realtime/RPC/Storage + 本机 BroadcastChannel） ----------
+const collab = (() => {
+  let sb = null, channel = null, bc = null;
+  let isCloud = false, passVerified = false, room = 'yifu-18f';
+  let lastCursorSent = 0, lastDragSent = 0, lastCamSent = 0;
+  let curLockId = null, curLockDrag = false;
+  let infoTimers = new Map(), boardTimers = new Map();
+  const curRay = new THREE.Raycaster(), curNdc = new THREE.Vector2();
+
+  const camSnapshot = () => {
+    const f = v => +v.toFixed(3);
+    return {
+      p: [f(camera.position.x), f(camera.position.y), f(camera.position.z)],
+      t: [f(controls.target.x), f(controls.target.y), f(controls.target.z)],
+      mode,
+    };
+  };
+
+  function sendMsg(payload) {
+    const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myAuth.color };
+    if (channel) {
+      channel.send({ type: 'broadcast', event: 'msg', payload: msg }).catch(() => {});
+    } else if (bc) {
+      bc.postMessage(msg);
+    }
+  }
+
+  function handleMsg(msg) {
+    if (!msg || msg.peerId === myPeerId) return;
+    if (msg.type === 'hello') {
+      ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color, editing: msg.editing, cam: msg.cam });
+      renderPresenceUI();
+      if (msg.needReply && bc) {
+        bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: false });
+        if (curLockId) bc.postMessage({ type: 'lock', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, itemId: curLockId, dragging: curLockDrag });
+      }
+      return;
+    }
+    if (msg.type === 'bye') { removePeer(msg.peerId); return; }
+
+    const peer = ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color });
+    if (msg.type === 'cursor' && peer) {
+      peer.targetPos.set(msg.x, msg.y, msg.z);
+      if (!peer.hasCursor) { peer.curPos.copy(peer.targetPos); peer.hasCursor = true; }
+      peer.lastCursorAt = performance.now();
+      redraw();
+      return;
+    }
+    if (msg.type === 'cam' && peer) {
+      peer.cam = msg.cam;
+      return;
+    }
+    if (msg.type === 'lock') {
+      setRemoteLock(msg.peerId, msg.name, msg.color, msg.itemId, msg.dragging);
+      return;
+    }
+    if (msg.type === 'drag') {
+      const it = items.get(msg.itemId);
+      if (!it || (drag?.it === it) || (placing?.it === it)) return;
+      it.obj.visible = true;
+      it.obj.position.x = msg.x; it.obj.position.z = msg.z;
+      it.obj.quaternion.setFromAxisAngle(Y_AXIS, msg.r);
+      it.obj.updateMatrixWorld(true);
+      const lk = remoteLocks.get(msg.itemId);
+      if (lk) updateLockBadgePos(msg.itemId, lk);
+      shadowsDirty(); redraw();
+      return;
+    }
+    if (msg.type === 'board_drag') {
+      const b = boardItems.get('board:' + msg.id);
+      if (!b || drag?.it === b) return;
+      if (b.obj.parent !== scene) scene.attach(b.obj);
+      b.obj.position.fromArray(msg.p);
+      b.obj.quaternion.fromArray(msg.q);
+      setBoardSize(b, msg.w, msg.h);
+      const lk = remoteLocks.get(b.name);
+      if (lk) updateLockBadgePos(b.name, lk);
+      redraw();
+      return;
+    }
+    if (msg.type === 'commit_item') {
+      if (msg.pos !== undefined) layout.pos[msg.itemId] = msg.pos;
+      if (msg.info !== undefined) layout.info[msg.itemId] = msg.info;
+      saveLayout();
+      const it = items.get(msg.itemId);
+      if (it && drag?.it !== it && placing?.it !== it) {
+        const s = layout.pos[msg.itemId];
+        if (s) {
+          it.obj.position.x = s.x; it.obj.position.z = s.z;
+          it.obj.quaternion.setFromAxisAngle(Y_AXIS, s.r);
+          it.stored = !!s.s; it.obj.visible = !it.stored;
+          it.obj.updateMatrixWorld(true);
+        }
+        refreshPickables(); renderTray(); updateCounts();
+        if (selected === it) { openBubble(it); placeBubble(); }
+        shadowsDirty(); redraw();
+      }
+      return;
+    }
+    if (msg.type === 'commit_board' && msg.data) {
+      const r = msg.data;
+      const idx = (layout.boards || []).findIndex(x => x.id === r.id);
+      if (idx >= 0) layout.boards[idx] = r; else (layout.boards || (layout.boards = [])).push(r);
+      saveLayout();
+      const old = boardItems.get('board:' + r.id);
+      const wasSel = selected === old;
+      if (old) {
+        disposeBoardRuntime(old);
+        old.obj.removeFromParent();
+        old.obj.material.dispose();
+        boardItems.delete(old.name);
+      }
+      const nb = createBoard(r);
+      if (wasSel) select(nb);
+      redraw();
+      return;
+    }
+    if (msg.type === 'delete_board') {
+      layout.boards = (layout.boards || []).filter(x => x.id !== msg.id);
+      saveLayout();
+      const old = boardItems.get('board:' + msg.id);
+      if (old) {
+        if (selected === old) select(null);
+        disposeBoardRuntime(old);
+        old.obj.removeFromParent();
+        old.obj.material.dispose();
+        boardItems.delete(old.name);
+      }
+      redraw();
+      return;
+    }
+    if (msg.type === 'commit_all' && msg.layout) {
+      layout = { pos: msg.layout.pos || {}, info: msg.layout.info || {}, boards: msg.layout.boards || [] };
+      saveLayout();
+      select(null);
+      applyLayout();
+      return;
+    }
+  }
+
+  async function initCloud(cfg) {
+    try {
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { realtime: { params: { eventsPerSecond: 25 } } });
+      room = cfg.room;
+      isCloud = true;
+
+      // 1) 从云端拉取最新布局覆盖本地展示
+      const [{ data: rowItems, error: e1 }, { data: rowBoards, error: e2 }] = await Promise.all([
+        sb.from('office_items').select('item_id, pos, info').eq('room', room),
+        sb.from('office_boards').select('board_id, data').eq('room', room),
+      ]);
+      if (!e1 && !e2 && ((rowItems && rowItems.length) || (rowBoards && rowBoards.length))) {
+        const pos = {}, info = {};
+        for (const r of rowItems || []) {
+          if (r.pos) pos[r.item_id] = r.pos;
+          if (r.info) info[r.item_id] = r.info;
+        }
+        layout = { pos, info, boards: (rowBoards || []).map(r => r.data).filter(Boolean) };
+        saveLayout();
+        applyLayout();
+      }
+
+      // 2) 加入 Realtime 协作频道（在线列表 + 3D 光标 + 实时拖拽 + 防冲突锁）
+      channel = sb.channel('office:' + room, {
+        config: { broadcast: { self: false }, presence: { key: myPeerId } },
+      });
+      channel.on('presence', { event: 'sync' }, () => {
+        const st = channel.presenceState();
+        const activeIds = new Set();
+        for (const [key, list] of Object.entries(st)) {
+          if (key === myPeerId || !list?.length) continue;
+          activeIds.add(key);
+          ensurePeer({ id: key, ...list[0] });
+        }
+        for (const id of [...remotePeers.keys()]) {
+          if (!activeIds.has(id)) removePeer(id);
+        }
+        renderPresenceUI();
+      });
+      channel.on('presence', { event: 'leave' }, ({ key }) => {
+        if (key && key !== myPeerId) removePeer(key);
+      });
+      channel.on('broadcast', { event: 'msg' }, ({ payload }) => handleMsg(payload));
+      channel.subscribe(async st => {
+        if (st === 'SUBSCRIBED') {
+          await syncPresence();
+          renderPresenceUI();
+        }
+      });
+    } catch {
+      isCloud = false; sb = null; channel = null;
+      showToast('云端连接失败，已自动切回本机模式', true, 3200);
+      initLocal();
+    }
+  }
+
+  function initLocal() {
+    isCloud = false;
+    if ('BroadcastChannel' in window) {
+      bc = new BroadcastChannel('yifu-office-local-' + room);
+      bc.onmessage = e => handleMsg(e.data);
+      bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: true });
+      setInterval(() => {
+        if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot(), needReply: false });
+        const now = performance.now();
+        for (const [id, p] of [...remotePeers.entries()]) {
+          if (now - p.lastSeen > 12000) removePeer(id);
+        }
+      }, 4000);
+      addEventListener('beforeunload', () => { try { bc?.postMessage({ type: 'bye', peerId: myPeerId }); } catch { /* ignore */ } });
+    }
+    renderPresenceUI();
+  }
+
+  async function syncPresence() {
+    const meta = { name: myDisplayName(), color: myAuth.color, editing: uiMode === 'edit', cam: camSnapshot() };
+    if (channel) await channel.track(meta).catch(() => {});
+    else if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, ...meta, needReply: false });
+  }
+
+  async function verifyPass(pass) {
+    if (!sb) return true;
+    const { data, error } = await sb.rpc('office_verify_pass', { p_room: room, p_pass: pass });
+    if (!error && data === true) { passVerified = true; return true; }
+    return false;
+  }
+
+  function broadcastCursorFromEvent(e) {
+    if (mode !== 'office' || (!channel && !bc)) return;
+    const now = performance.now();
+    if (now - lastCursorSent < 48) return;
+    lastCursorSent = now;
+    const r = cv.getBoundingClientRect();
+    curNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    curRay.setFromCamera(curNdc, camera);
+    const hit = curRay.intersectObjects([...pickRoots, ...surfaces], true)[0];
+    let pt = hit ? hit.point : curRay.ray.intersectPlane(FLOOR, new THREE.Vector3());
+    if (!pt) return;
+    sendMsg({ type: 'cursor', x: +pt.x.toFixed(3), y: +(pt.y + 0.04).toFixed(3), z: +pt.z.toFixed(3) });
+  }
+
+  let camTrailTimer = 0;
+  function broadcastCameraThrottled() {
+    if (!channel && !bc) return;
+    const now = performance.now();
+    clearTimeout(camTrailTimer);
+    if (now - lastCamSent >= 360) {
+      lastCamSent = now;
+      sendMsg({ type: 'cam', cam: camSnapshot() });
+    }
+    camTrailTimer = setTimeout(() => {
+      lastCamSent = performance.now();
+      sendMsg({ type: 'cam', cam: camSnapshot() });
+    }, 400);
+  }
+
+  function setLock(itemId, dragging = false) {
+    if (curLockId === itemId && curLockDrag === dragging) return;
+    curLockId = itemId; curLockDrag = dragging;
+    sendMsg({ type: 'lock', itemId, dragging });
+  }
+
+  function broadcastDrag(it) {
+    const now = performance.now();
+    if (now - lastDragSent < 45) return;
+    lastDragSent = now;
+    sendMsg({ type: 'drag', itemId: it.name, x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4) });
+  }
+
+  function broadcastBoardDrag(b) {
+    const now = performance.now();
+    if (now - lastDragSent < 45) return;
+    lastDragSent = now;
+    const wp = b.obj.getWorldPosition(new THREE.Vector3());
+    const wq = b.obj.getWorldQuaternion(new THREE.Quaternion());
+    sendMsg({ type: 'board_drag', id: b.id, p: wp.toArray().map(v => +v.toFixed(4)), q: wq.toArray().map(v => +v.toFixed(4)), w: +b.w.toFixed(4), h: +b.h.toFixed(4) });
+  }
+
+  async function commitItemPos(it) {
+    const pos = layout.pos[it.name];
+    sendMsg({ type: 'commit_item', itemId: it.name, pos });
+    if (sb && passVerified) {
+      sb.rpc('office_upsert_item', { p_room: room, p_pass: myAuth.pass, p_item_id: it.name, p_pos: pos, p_info: null, p_actor: myDisplayName() })
+        .then(({ error }) => { if (error) showToast('云端保存失败：口令已失效或网络异常', true); });
+    }
+  }
+
+  function commitItemInfoDebounced(it) {
+    clearTimeout(infoTimers.get(it.name));
+    infoTimers.set(it.name, setTimeout(() => {
+      const info = layout.info[it.name];
+      sendMsg({ type: 'commit_item', itemId: it.name, info });
+      if (sb && passVerified) {
+        sb.rpc('office_upsert_item', { p_room: room, p_pass: myAuth.pass, p_item_id: it.name, p_pos: null, p_info: info, p_actor: myDisplayName() });
+      }
+    }, 350));
+  }
+
+  function commitBoard(b) {
+    const data = boardRecord(b);
+    sendMsg({ type: 'commit_board', data });
+    if (sb && passVerified) {
+      sb.rpc('office_upsert_board', { p_room: room, p_pass: myAuth.pass, p_board_id: b.id, p_data: data, p_actor: myDisplayName() })
+        .then(({ error }) => { if (error) showToast('云端画板保存失败', true); });
+    }
+  }
+
+  function commitBoardDebounced(b) {
+    clearTimeout(boardTimers.get(b.id));
+    boardTimers.set(b.id, setTimeout(() => commitBoard(b), 350));
+  }
+
+  function deleteBoardRemote(id) {
+    sendMsg({ type: 'delete_board', id });
+    if (sb && passVerified) {
+      sb.rpc('office_delete_board', { p_room: room, p_pass: myAuth.pass, p_board_id: id });
+    }
+  }
+
+  function replaceAll() {
+    sendMsg({ type: 'commit_all', layout });
+    if (sb && passVerified) {
+      sb.rpc('office_replace_layout', { p_room: room, p_pass: myAuth.pass, p_pos: layout.pos, p_info: layout.info, p_boards: layout.boards || [], p_actor: myDisplayName() });
+    }
+  }
+
+  function resetPositions() {
+    sendMsg({ type: 'commit_all', layout });
+    if (sb && passVerified) {
+      sb.rpc('office_reset_positions', { p_room: room, p_pass: myAuth.pass });
+    }
+  }
+
+  async function uploadMedia(id, blob, ext, contentType) {
+    if (!sb) return null;
+    try {
+      const path = `${room}/${id}.${ext}`;
+      const { error } = await sb.storage.from('office-media').upload(path, blob, { contentType, upsert: true });
+      if (error) return null;
+      const { data } = sb.storage.from('office-media').getPublicUrl(path);
+      return data?.publicUrl || null;
+    } catch { return null; }
+  }
+
+  function tickPeers(now) {
+    let needRedraw = false;
+    for (const p of remotePeers.values()) {
+      const active = mode === 'office' && p.hasCursor && (now - p.lastCursorAt < 6500);
+      if (p.cursorObj.group.visible !== active) {
+        p.cursorObj.group.visible = active;
+        needRedraw = true;
+      }
+      if (!active) continue;
+      const distSq = p.curPos.distanceToSquared(p.targetPos);
+      if (distSq > 1e-5) {
+        p.curPos.lerp(p.targetPos, 0.25);
+        needRedraw = true;
+      } else {
+        p.curPos.copy(p.targetPos);
+      }
+      p.cursorObj.group.position.copy(p.curPos);
+      p.cursorObj.group.quaternion.copy(camera.quaternion);
+      const s = Math.max(0.45, Math.min(2.2, camera.position.distanceTo(p.curPos) * 0.055));
+      p.cursorObj.group.scale.setScalar(s);
+    }
+    for (const [id, lk] of remoteLocks.entries()) updateLockBadgePos(id, lk);
+    return needRedraw;
+  }
+
+  return {
+    get isCloud() { return isCloud; },
+    get passVerified() { return passVerified; },
+    get room() { return room; },
+    async init() {
+      const cfg = getCloudConfig();
+      room = cfg.room;
+      renderPresenceUI();
+      if (cfg.supabaseUrl && cfg.supabaseAnonKey) await initCloud(cfg);
+      else initLocal();
+    },
+    syncPresence, verifyPass, broadcastCursorFromEvent, broadcastCameraThrottled,
+    setLock, broadcastDrag, broadcastBoardDrag,
+    commitItemPos, commitItemInfoDebounced, commitBoard, commitBoardDebounced,
+    deleteBoard: deleteBoardRemote, replaceAll, resetPositions, uploadMedia, tickPeers,
+  };
+})();
+
+controls.addEventListener('change', () => collab.broadcastCameraThrottled());
 
 // ---------- 视图与显示切换 ----------
 document.getElementById('v-axo').onclick = () => goView('axo');
@@ -3104,6 +4069,7 @@ renderer.setAnimationLoop(now => {
     dirty = true;
   }
   if (controls.update()) dirty = true;
+  if (collab.tickPeers(now)) dirty = true;
 
   // 检查可见的视频画板与 GIF 动图画板
   for (const b of boardItems.values()) {
