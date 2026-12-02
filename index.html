@@ -355,21 +355,46 @@
   }
   .m-field input:focus { outline: 2px solid var(--pick); outline-offset: -1px; background: #fff; }
   .m-err { margin: 0; font-size: 12px; color: var(--danger); }
-  .skin-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
-  .skin-grid button {
-    padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #f7f8fa; cursor: pointer; line-height: 0;
+  .skin-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .skin-grid button, .av-presets button {
+    padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #f4f1ec; cursor: pointer; line-height: 0; overflow: hidden;
   }
-  .skin-grid button:hover { background: #fff; border-color: #cbd2d9; }
-  .skin-grid button[aria-checked="true"] { background: #fff; border-color: var(--pick); box-shadow: 0 0 0 1.5px var(--pick); }
-  .skin-grid .av-ico { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 3px 0 2px; }
-  .skin-grid .av-ico i { display: block; }
-  .skin-grid .av-ico .cap { width: 34%; height: 4px; background: var(--cap); border-radius: 2px 2px 0 0; }
-  .skin-grid .av-ico .face { width: 32%; height: 8px; background: var(--skin); }
-  .skin-grid .av-ico .shirt {
-    width: 62%; height: 11px; border-radius: 2px 2px 0 0;
-    background: linear-gradient(90deg, transparent 43%, #eeeae3 43%, #eeeae3 57%, transparent 57%), var(--shirt);
+  .skin-grid button:hover, .av-presets button:hover { border-color: #cbd2d9; }
+  .skin-grid button[aria-checked="true"], .av-presets button[aria-checked="true"] { border-color: var(--pick); box-shadow: 0 0 0 1.5px var(--pick); }
+  .skin-grid img, .av-presets img { width: 100%; aspect-ratio: 0.8; display: block; }
+  .skin-grid .skin-edit { font: 600 11px/1.2 var(--font-text); color: var(--ink); background: #fff; border-style: dashed; padding: 2px; }
+  .av-card { width: min(760px, 100%); }
+  .av-wrap { display: grid; grid-template-columns: 250px 1fr; gap: 14px; }
+  .av-stage {
+    position: relative; height: 380px; border-radius: 10px; overflow: hidden; cursor: grab; touch-action: none;
+    background: radial-gradient(circle at 50% 35%, #fbfaf7, #e9e4da);
   }
-  .skin-grid .av-ico .pants { width: 40%; height: 11px; background: linear-gradient(90deg, var(--pants) 46%, transparent 46%, transparent 54%, var(--pants) 54%); }
+  .av-stage:active { cursor: grabbing; }
+  .av-stage canvas { width: 100%; height: 100%; display: block; }
+  .av-stage small { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 11px; color: var(--muted); pointer-events: none; }
+  .av-ctrls { display: grid; gap: 9px; align-content: start; max-height: 380px; overflow-y: auto; padding-right: 4px; }
+  .av-presets { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin-bottom: 2px; }
+  .av-row { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: start; font-size: 12px; color: var(--muted); }
+  .av-row > span { padding-top: 5px; }
+  .av-row .opts { display: flex; flex-wrap: wrap; gap: 5px 8px; align-items: center; }
+  .av-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+  .av-seg button {
+    font: 12px/1 var(--font-text); padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px;
+    background: #f7f8fa; color: var(--ink); cursor: pointer;
+  }
+  .av-seg button:hover { background: #fff; border-color: #cbd2d9; }
+  .av-seg button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .av-sws { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .av-sw { width: 19px; height: 19px; padding: 0; border-radius: 50%; border: 1px solid rgba(28, 37, 48, 0.16); cursor: pointer; }
+  .av-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--pick); }
+  .av-sws input[type="color"] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  .m-acts .m-left { margin-right: auto; }
+  @media (max-width: 680px) {
+    .av-wrap { grid-template-columns: 1fr; }
+    .av-stage { height: 240px; }
+    .av-ctrls { max-height: none; }
+    .av-presets { grid-template-columns: repeat(6, 1fr); }
+  }
   .m-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
   .m-acts button {
     font: 500 13px var(--font-text); border-radius: 7px; padding: 8px 14px; cursor: pointer;
@@ -507,6 +532,7 @@
       <span class="fp-keys"><kbd>WASD</kbd> 走 <kbd>Shift</kbd> 跑 <kbd>空格</kbd> 跳 <kbd>E</kbd> 开门 / 坐下</span>
       <span class="fp-keys fp-edit-keys"><kbd>点击</kbd> 拿起 / 放下 <kbd>R</kbd> 旋转 <kbd>滚轮</kbd> 远近 <kbd>Del</kbd> 收纳</span>
       <span id="fp-look-tip" class="fp-tip">点击画面锁定视角</span>
+      <button id="btn-fp-look" class="fp-edit-btn" type="button" title="自定义你的人物形象">☺ 形象</button>
       <button id="btn-fp-edit" class="fp-edit-btn" type="button">✎ 摆放</button>
       <button id="btn-exit-fp" type="button">退出</button>
     </div>
@@ -606,6 +632,23 @@
       <button id="auth-submit" class="primary" type="submit">确认进入</button>
     </div>
   </form>
+</div>
+
+<!-- 形象工坊：自定义人物 -->
+<div id="av-modal" class="modal-mask" hidden>
+  <div class="modal-card av-card">
+    <h2>形象工坊</h2>
+    <p class="modal-desc">选一个预设，再逐项调整体型、肤色、衣服、发型和配饰；进入第一人称时，其他成员看到的就是这个样子。</p>
+    <div class="av-wrap">
+      <div id="av-stage" class="av-stage"><small>拖动旋转</small></div>
+      <div id="av-ctrls" class="av-ctrls"></div>
+    </div>
+    <div class="m-acts">
+      <button id="av-rand" type="button" class="m-left">随机一个</button>
+      <button id="av-cancel" type="button">取消</button>
+      <button id="av-save" class="primary" type="button">保存形象</button>
+    </div>
+  </div>
 </div>
 
 <!-- 云端 Supabase 配置弹窗（未写进 cloud-config.js 时可临时填入连接测试） -->
@@ -3937,13 +3980,12 @@ function loadAuth() {
 function saveAuth(a) {
   try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch { /* ignore */ }
 }
-// 人物形象：18 种衬衫配色 a–r（另按编号搭配裤子 / 帽子 / 肤色 / 胡子 / 咖啡杯），未选择时随机分配一种并记住
+// 人物形象：存成短编码（v1~…，见人物系统），旧版编号 a–r 自动对应同序号预设；未选择时随机分配一个预设并记住
 const AV_SKINS = 'abcdefghijklmnopqr'.split('');
-const AV_COLORS = ['#8fb8de', '#e9a6a1', '#9bc59d', '#f2d38a', '#c7b8e6', '#6f93c2', '#e8e1d0', '#d98c5f', '#6fa8a0',
-  '#b5c99a', '#f0b6c8', '#9aa5b1', '#4f6f99', '#c9a27e', '#a7c4d9', '#d4776b', '#86b3a8', '#e2c08d'];   // 衬衫颜色（a 为参考图的浅蓝条纹）
 function mySkin() {
-  if (!AV_SKINS.includes(myAuth.skin)) {
-    myAuth.skin = AV_SKINS[Math.floor(Math.random() * AV_SKINS.length)];
+  const k = myAuth.skin;
+  if (!(typeof k === 'string' && (AV_SKINS.includes(k) || k.startsWith('v1~')))) {
+    myAuth.skin = AV_PRESET_CODES[Math.floor(Math.random() * AV_PRESET_CODES.length)];
     saveAuth(myAuth);
   }
   return myAuth.skin;
@@ -4108,158 +4150,309 @@ function makeCursor3D(peer) {
   return { group: g, tag, tagEl, dotMat };
 }
 
-// ---------- 第一人称人物：低多边形小人（鸭舌帽 + 黑框眼镜 + 条纹短袖衬衫 + 白 T + 卷边裤 + 帆布鞋 + 咖啡杯） ----------
-// 其他成员进入第一人称时显示；按真人比例：身高约 1.76m、肩宽约 0.5m，眼睛高度与第一人称视点（1.62m）一致
-const AV_HEIGHT = 1.76;
-const AV_HIP = 0.86;                 // 胯（大腿转轴）高度
-const AV_KNEE = 0.43;                // 膝盖到胯的长度（大腿）
-const AV_THIGH_R = 0.078;
-const AV_SIT_HIP = AV_HIP - AV_THIGH_R;   // 坐下时整体下移量：大腿水平、底面贴座面
-const AV_SH_Y = 1.42;                // 肩高
-const AV_NECK_Y = 1.5;               // 头部转轴（脖子顶）
-const AV_GEO = (() => {
-  const box = (w, h, d, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(0, y, z);
-  const cyl = (rt, rb, h, y, seg = 6) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, y, 0);
-  return {
-    thigh: cyl(0.082, 0.074, AV_KNEE, -AV_KNEE / 2),
-    shin: cyl(0.072, 0.068, 0.35, -0.175),
-    cuff: cyl(0.08, 0.08, 0.075, -0.32),
-    shoe: box(0.11, 0.075, 0.26, -0.4, -0.035),
-    sole: box(0.118, 0.03, 0.272, -0.4 - 0.05, -0.035),
-    lace: box(0.07, 0.012, 0.1, -0.36, -0.1),
-    hips: box(0.33, 0.16, 0.2, AV_HIP + 0.04),
-    shirt: box(0.38, 0.53, 0.225, 1.18),
-    hem: box(0.395, 0.06, 0.235, 0.93),
-    tee: box(0.15, 0.5, 0.012, 1.19, -0.117),
-    collar: box(0.26, 0.05, 0.2, 1.45, 0.005),
-    neck: cyl(0.055, 0.06, 0.09, AV_NECK_Y - 0.04),
-    sleeve: box(0.125, 0.25, 0.135, -0.1),
-    forearm: cyl(0.043, 0.038, 0.24, -0.12),
-    hand: box(0.075, 0.095, 0.06, -0.28),
-    cup: cyl(0.042, 0.034, 0.12, 0, 8),
-    lid: cyl(0.046, 0.046, 0.025, 0.07, 8),
-    head: box(0.19, 0.22, 0.205, 0.11),
-    ear: box(0.03, 0.055, 0.045, 0.1),
-    beard: box(0.198, 0.07, 0.12, 0.03, -0.045),     // 络腮胡：沿下颌一圈
-    chin: box(0.11, 0.06, 0.04, 0.012, -0.1),
-    stache: box(0.09, 0.02, 0.02, 0.078, -0.108),
-    mouth: box(0.05, 0.014, 0.006, 0.05, -0.105),
-    rim: box(0.078, 0.05, 0.014, 0.135, -0.108),
-    lens: box(0.058, 0.032, 0.006, 0.135, -0.114),
-    eye: box(0.02, 0.02, 0.004, 0.133, -0.118),
-    bridge: box(0.04, 0.012, 0.012, 0.145, -0.108),
-    cap: box(0.205, 0.075, 0.222, 0.235),
-    brim: box(0.18, 0.018, 0.11, 0.205, -0.15),
-    blob: new THREE.CircleGeometry(0.32, 24),
-  };
-})();
-const AV_BLOB = new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.16, depthWrite: false });
-const _avV = new THREE.Vector3();
-// 每种形象一套共享材质（衬衫条纹贴图 + 裤子 / 帽子 / 肤色 / 胡子 组合）
-const AV_PANTS = ['#1f2226', '#2b3a4e', '#5f5443', '#1f2226', '#3c3f44', '#2b3a4e'];
-const AV_SKIN_TONES = ['#e2a982', '#d49a70', '#eab995', '#c4865f'];
-const AV_CAPS = ['#1d1f22', '#1d1f22', '#2b3a4e', '#7a2e2e', '#1d1f22', '#3d4a2e'];
-const avMatCache = new Map();
-function avLook(k) {
-  const i = Math.max(0, AV_SKINS.indexOf(k));
-  return { shirt: AV_COLORS[i], pants: AV_PANTS[i % 6], skin: AV_SKIN_TONES[(i * 3) % 4], cap: AV_CAPS[(i * 5) % 6], beard: i % 3 !== 2, cupOn: i % 2 === 0 };
+// ================= 人物系统：三种体型（标准 / 壮汉 / 一体香肠人）+ 自定义外观（形象编码成短字符串，随消息与在线状态同步） =================
+// 其他成员进入第一人称时显示；标准体型按真人比例（身高约 1.76m），眼睛高度与第一人称视点一致
+const AV_BODY = {
+  n: { H: 1.76, hip: 0.86, knee: 0.43, legR: 0.078, legX: 0.092, tw: 0.38, td: 0.225, ty0: 0.91, ty1: 1.46, shX: 0.245, shY: 1.42, slW: 0.125, upper: 0.22, foreR: 0.043, fore: 0.24, neckY: 1.5, hw: 0.19, hh: 0.22, hd: 0.205, footW: 0.11, footL: 0.26 },
+  m: { H: 1.98, hip: 0.92, knee: 0.46, legR: 0.12, legX: 0.145, tw: 0.62, td: 0.36, ty0: 0.97, ty1: 1.66, shX: 0.41, shY: 1.58, slW: 0.22, upper: 0.27, foreR: 0.085, fore: 0.27, neckY: 1.7, hw: 0.21, hh: 0.24, hd: 0.22, footW: 0.15, footL: 0.32 },
+  s: { H: 1.72, hip: 0.5, knee: 0.25, legR: 0.078, legX: 0.098, R: 0.21, shX: 0.24, shY: 1.2, slW: 0.116, upper: 0.2, foreR: 0.056, fore: 0.18 },
+};
+const AV_OPTS = {
+  b: [['n', '标准'], ['m', '壮汉'], ['s', '香肠人']],
+  top: [['shirt', '条纹衬衫'], ['tee', 'T 恤'], ['hoodie', '卫衣'], ['suit', '西装'], ['none', '光膀子']],
+  pt: [['long', '长裤'], ['short', '短裤']],
+  hair: [['none', '光头'], ['short', '短发'], ['long', '长发'], ['bun', '丸子头']],
+  hat: [['none', '无'], ['cap', '鸭舌帽'], ['beanie', '毛线帽'], ['top', '礼帽'], ['phones', '耳机']],
+  gl: [['none', '无'], ['frame', '黑框'], ['sun', '墨镜']],
+  bd: [['none', '无'], ['full', '络腮胡'], ['stache', '小胡子']],
+  hold: [['none', '空手'], ['coffee', '咖啡'], ['phone', '手机']],
+};
+const AV_FIELDS = ['b', 'sk', 'top', 'tc', 'pt', 'pc', 'hair', 'hrc', 'hat', 'hc', 'gl', 'bd', 'hold'];
+const AV_COLOR_FIELDS = new Set(['sk', 'tc', 'pc', 'hrc', 'hc']);
+const AV_DEF = { b: 'n', sk: '#e2a982', top: 'shirt', tc: '#8fb8de', pt: 'long', pc: '#1f2226', hair: 'short', hrc: '#2e2f33', hat: 'cap', hc: '#1d1f22', gl: 'frame', bd: 'full', hold: 'coffee' };
+const AV_PRESETS = [
+  ['咖啡大叔', {}],
+  ['T 恤小哥', { top: 'tee', tc: '#e25c4f', hat: 'none', hrc: '#1d1d1f', gl: 'none', bd: 'none', hold: 'none', sk: '#eab995' }],
+  ['卫衣青年', { top: 'hoodie', tc: '#8c96a3', hat: 'beanie', hc: '#c0392b', gl: 'none', bd: 'stache', hold: 'phone', sk: '#d49a70' }],
+  ['西装精英', { top: 'suit', tc: '#2b3a55', hat: 'none', hrc: '#3b2a20', gl: 'none', bd: 'none', hold: 'phone' }],
+  ['长发文艺', { top: 'tee', tc: '#f2efe6', hair: 'long', hrc: '#5a3a22', hat: 'none', bd: 'none', pc: '#3d5a80', sk: '#f0c4a1' }],
+  ['丸子头', { top: 'hoodie', tc: '#f4a6b8', hair: 'bun', hrc: '#2b1d14', hat: 'none', gl: 'none', bd: 'none', hold: 'none', pt: 'short', pc: '#2b3a4e', sk: '#f0c4a1' }],
+  ['耳机潮人', { top: 'tee', tc: '#1f2226', hat: 'phones', hc: '#ff7a1a', gl: 'sun', bd: 'none', hold: 'phone', pc: '#5f5443', sk: '#c4865f' }],
+  ['礼帽绅士', { top: 'suit', tc: '#16181c', hat: 'top', hc: '#16181c', bd: 'stache', gl: 'none', pc: '#16181c' }],
+  ['短裤小哥', { top: 'tee', tc: '#26a69a', pt: 'short', pc: '#e2c08d', hat: 'cap', hc: '#26a69a', gl: 'none', bd: 'none', hold: 'none', sk: '#eab995' }],
+  ['绿色壮汉', { b: 'm', sk: '#5fa04e', top: 'none', pt: 'short', pc: '#3b3b44', hrc: '#1d1d1f', hat: 'none', gl: 'none', bd: 'none', hold: 'none' }],
+  ['健身教练', { b: 'm', sk: '#d49a70', top: 'tee', tc: '#ff7a1a', pt: 'short', pc: '#1f2226', hat: 'cap', hc: '#1f2226', gl: 'none', bd: 'none', hold: 'none' }],
+  ['红衣壮汉', { b: 'm', sk: '#c4865f', top: 'hoodie', tc: '#c0392b', pc: '#2b3a4e', hat: 'beanie', hc: '#1f2226', gl: 'sun' }],
+  ['橙色香肠', { b: 's', tc: '#f2994a', pc: '#c46d22', hat: 'none', hold: 'none' }],
+  ['蓝色香肠', { b: 's', tc: '#2d9cdb', pc: '#1f6fa0', hat: 'cap', hc: '#f2c94c', hold: 'none' }],
+  ['粉色香肠', { b: 's', tc: '#ff8fb1', pc: '#d46a8c', hat: 'top', hc: '#1d1f22' }],
+  ['黄色香肠', { b: 's', tc: '#f2c94c', pc: '#c9a227', hat: 'phones', hc: '#2d3436', hold: 'phone' }],
+  ['绿色香肠', { b: 's', tc: '#6fcf97', pc: '#3f9e68', hat: 'beanie', hc: '#eb5757', hold: 'none' }],
+  ['紫色香肠', { b: 's', tc: '#9b51e0', pc: '#6c33a3', hat: 'none', hold: 'coffee' }],
+];
+const AV_PRESET_CODES = AV_PRESETS.map(([, c]) => avEncode({ ...AV_DEF, ...c }));
+function avEncode(c) { return 'v1~' + AV_FIELDS.map(k => String(c[k] ?? AV_DEF[k]).replace(/^#/, '')).join('~'); }
+function avDecode(code) {
+  if (typeof code === 'string' && code.startsWith('v1~')) {
+    const parts = code.slice(3).split('~'), c = {};
+    AV_FIELDS.forEach((k, i) => {
+      let v = parts[i];
+      if (AV_COLOR_FIELDS.has(k)) v = /^[0-9a-f]{6}$/i.test(v || '') ? '#' + v.toLowerCase() : AV_DEF[k];
+      else if (!AV_OPTS[k].some(o => o[0] === v)) v = AV_DEF[k];
+      c[k] = v;
+    });
+    return c;
+  }
+  const i = AV_SKINS.indexOf(code);   // 旧版编号 a–r：对应同序号预设
+  return { ...AV_DEF, ...AV_PRESETS[i < 0 ? 0 : i % AV_PRESETS.length][1] };
 }
-function avMats(k) {
-  if (avMatCache.has(k)) return avMatCache.get(k);
-  const L = avLook(k);
-  // 场景是浅灰白模的柔和灯光，给人物加一点自发光让衣服颜色更鲜明
-  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.28), roughness: 0.78, flatShading: true, ...o });
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 32;
-  const cx = cv.getContext('2d');
-  cx.fillStyle = L.shirt; cx.fillRect(0, 0, 32, 32);
-  cx.fillStyle = 'rgba(255,255,255,0.55)';
-  for (let x = 2; x < 32; x += 6) cx.fillRect(x, 0, 1, 32);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  const shirtC = new THREE.Color(L.shirt);
-  const M = {
-    shirt: m(0xffffff, { map: tex, emissive: 0x484848, emissiveMap: tex }),
-    collar: m(shirtC.clone().multiplyScalar(0.85)),
-    tee: m('#eeeae3'), pants: m(L.pants), skin: m(L.skin),
-    beard: m('#2e2f33'), frame: m('#111214', { roughness: 0.4 }), eye: m('#1b1c1f'),
-    cap: m(L.cap), shoe: m('#1b1d21'), sole: m('#e9e0cf'), lace: m('#d9d3c6'),
-    cup: m('#b98c5e'), lid: m('#1d1f22'),
-  };
-  avMatCache.set(k, M);
-  return M;
+
+// ---- 共享几何体 / 材质缓存（同款零件全场共用，换形象时不必逐个释放） ----
+const avGeoCache = new Map(), avMatCache = new Map();
+function avGeo(key, make) { let g = avGeoCache.get(key); if (!g) avGeoCache.set(key, g = make()); return g; }
+const avBox = (w, h, d) => avGeo(`b${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)}`, () => new THREE.BoxGeometry(w, h, d));
+const avCyl = (rt, rb, h, seg = 6) => avGeo(`c${rt.toFixed(3)},${rb.toFixed(3)},${h.toFixed(3)},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
+const avCap = (r, len) => avGeo(`p${r.toFixed(3)},${len.toFixed(3)}`, () => new THREE.CapsuleGeometry(r, len, 6, 14));
+function avMat(color, kind = '') {
+  const key = color + kind;
+  let m = avMatCache.get(key);
+  if (m) return m;
+  // 场景是浅灰白模的柔和灯光，给人物加一点自发光让颜色更鲜明；平面着色呈现低多边形质感
+  const c = new THREE.Color(color);
+  const o = { color: c, emissive: c.clone().multiplyScalar(0.28), roughness: 0.78, flatShading: true };
+  if (kind === 'stripe') {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 32;
+    const cx = cv.getContext('2d');
+    cx.fillStyle = color; cx.fillRect(0, 0, 32, 32);
+    cx.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let x = 2; x < 32; x += 6) cx.fillRect(x, 0, 1, 32);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    Object.assign(o, { color: 0xffffff, map: tex, emissive: 0x484848, emissiveMap: tex });
+  }
+  if (kind === 'gloss') o.roughness = 0.3;
+  m = new THREE.MeshStandardMaterial(o);
+  avMatCache.set(key, m);
+  return m;
 }
-function avBuildBody(g, M, L) {
-  const mesh = (geo, mat, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
+const avShade = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
+
+// 帽子：w / d 为头部宽深，top 为头顶高度，ear = [耳机罩到中心的横向距离, 耳机罩高度]
+function avHat(head, c, w, d, top, ear) {
+  const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); head.add(o); return o; };
+  const M = avMat(c.hc);
+  if (c.hat === 'cap') {
+    add(avBox(w + 0.015, 0.075, d + 0.017), M, 0, top + 0.015, 0);
+    add(avBox(w * 0.95, 0.018, 0.11), M, 0, top - 0.015, -(d / 2 + 0.05));
+  } else if (c.hat === 'beanie') {
+    add(avBox(w + 0.02, 0.1, d + 0.02), M, 0, top + 0.03, 0);
+    add(avBox(w + 0.035, 0.038, d + 0.035), avMat(avShade(c.hc, 0.8)), 0, top - 0.02, 0);
+    add(avBox(0.05, 0.04, 0.05), avMat('#f2efe6'), 0, top + 0.1, 0);
+  } else if (c.hat === 'top') {
+    add(avCyl(w * 0.46, w * 0.5, 0.2, 10), M, 0, top + 0.12, 0);
+    add(avCyl(w * 0.85, w * 0.85, 0.016, 12), M, 0, top + 0.022, 0);
+    add(avCyl(w * 0.505, w * 0.505, 0.035, 10), avMat('#b3261e'), 0, top + 0.05, 0);
+  } else if (c.hat === 'phones') {
+    add(avBox(2 * ear[0] + 0.03, 0.028, 0.045), M, 0, top + 0.02, 0);
+    for (const sd of [-1, 1]) {
+      add(avBox(0.028, top - ear[1] + 0.02, 0.04), M, sd * ear[0], (top + ear[1]) / 2 + 0.01, 0);
+      add(avBox(0.045, 0.085, 0.08), avMat(avShade(c.hc, 0.55)), sd * ear[0], ear[1], 0);
+    }
+  }
+}
+
+function avBuild(cfg) {
+  const c = typeof cfg === 'string' ? avDecode(cfg) : cfg;
+  const D = AV_BODY[c.b] || AV_BODY.n;
+  const g = new THREE.Group();
+  const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
   const body = new THREE.Group();           // 上半身（随步伐起伏、奔跑前倾）
   g.add(body);
-  mesh(AV_GEO.hips, M.pants, body);
-  mesh(AV_GEO.shirt, M.shirt, body);
-  mesh(AV_GEO.hem, M.shirt, body);
-  mesh(AV_GEO.tee, M.tee, body);
-  mesh(AV_GEO.collar, M.collar, body);
-  mesh(AV_GEO.neck, M.skin, body);
-  const head = new THREE.Group();
-  head.position.y = AV_NECK_Y;
-  body.add(head);
-  mesh(AV_GEO.head, M.skin, head);
-  mesh(AV_GEO.ear, M.skin, head, -0.105); mesh(AV_GEO.ear, M.skin, head, 0.105);
-  if (L.beard) { mesh(AV_GEO.beard, M.beard, head); mesh(AV_GEO.chin, M.beard, head); mesh(AV_GEO.stache, M.beard, head); }
-  else mesh(AV_GEO.mouth, M.eye, head);
-  for (const sd of [-1, 1]) {
-    mesh(AV_GEO.rim, M.frame, head, 0.047 * sd);
-    mesh(AV_GEO.lens, M.skin, head, 0.047 * sd);
-    mesh(AV_GEO.eye, M.eye, head, 0.047 * sd);
+  const S = avMat(c.sk), dark = avMat('#1b1c1f');
+  const sausage = c.b === 's';
+  const T = sausage ? avMat(c.tc) : c.top === 'none' ? S : avMat(c.tc, c.top === 'shirt' ? 'stripe' : '');
+  const P = avMat(c.pc);
+  const longSleeve = c.top === 'hoodie' || c.top === 'suit';
+  let head, headTop, tagY;
+
+  // ---- 躯干与头 ----
+  if (sausage) {
+    const len = D.H - (D.hip - 0.08) - 2 * D.R;
+    add(body, avCap(D.R, len), T, 0, D.hip - 0.08 + D.R + len / 2, 0);   // 头身一体的「香肠」
+    head = new THREE.Group();                // 面罩绕头顶球心转动 = 抬头低头
+    head.position.y = D.H - D.R;
+    body.add(head);
+    const visor = add(head, avCap(0.055, 0.17), avMat('#1c2530', 'gloss'), 0, -0.02, -0.178);
+    visor.rotation.z = Math.PI / 2; visor.scale.set(1, 1, 0.75);
+    for (const sd of [-1, 1]) add(head, avGeo('eyeS', () => new THREE.SphereGeometry(0.022, 10, 8)), avMat('#ffffff'), 0.05 * sd, -0.015, -0.222);
+    avHat(head, c, 0.27, 0.27, D.R * 0.78, [D.R + 0.018, -0.01]);   // 圆头顶：帽子收窄、坐得更高；耳机罩贴在头两侧外面
+    headTop = D.H;
+  } else {
+    const th = D.ty1 - D.ty0;
+    add(body, avBox(D.tw * 0.86, 0.17, D.td * 0.9), P, 0, D.hip + 0.04);                  // 胯 / 腰带
+    add(body, avBox(D.tw * (c.b === 'm' ? 0.78 : 0.94), th * 0.46, D.td * 0.94), T, 0, D.ty0 + th * 0.23);   // 腰腹
+    add(body, avBox(D.tw, th * 0.58, D.td), T, 0, D.ty1 - th * 0.29);                    // 胸
+    const fz = -D.td / 2;
+    if (c.top === 'shirt') {
+      add(body, avBox(D.tw * 0.38, th - 0.04, 0.012), avMat('#eeeae3'), 0, D.ty0 + th / 2 + 0.01, fz - 0.006);
+      add(body, avBox(D.tw * 0.68, 0.05, D.td * 0.88), avMat(avShade(c.tc, 0.85)), 0, D.ty1 - 0.01, 0.005);
+    } else if (c.top === 'tee') {
+      add(body, avBox(D.tw * 0.4, 0.035, D.td * 0.8), avMat(avShade(c.tc, 0.8)), 0, D.ty1 - 0.005, 0);
+    } else if (c.top === 'hoodie') {
+      add(body, avBox(D.tw * 0.56, 0.12, 0.02), avMat(avShade(c.tc, 0.82)), 0, D.ty0 + th * 0.24, fz - 0.01);
+      add(body, avBox(D.tw * 0.62, 0.15, 0.1), avMat(avShade(c.tc, 0.9)), 0, D.ty1 + 0.01, D.td / 2 - 0.01);
+      for (const sd of [-1, 1]) add(body, avBox(0.012, 0.13, 0.012), avMat('#f2efe6'), sd * 0.04, D.ty1 - 0.08, fz - 0.008);
+    } else if (c.top === 'suit') {
+      add(body, avBox(D.tw * 0.3, th * 0.5, 0.012), avMat('#f4f2ee'), 0, D.ty1 - th * 0.25, fz - 0.006);
+      add(body, avBox(0.05, th * 0.48, 0.014), avMat('#b3261e'), 0, D.ty1 - th * 0.27, fz - 0.012);
+      for (const k of [0.18, 0.34]) add(body, avBox(0.022, 0.022, 0.01), avMat('#1b1c1f'), D.tw * 0.18, D.ty0 + th * k, fz - 0.006);
+    } else if (c.top === 'none') {
+      for (const sd of [-1, 1]) add(body, avBox(D.tw * 0.42, th * 0.22, 0.04), S, sd * D.tw * 0.22, D.ty1 - th * 0.26, fz - 0.012);
+      const ab = avMat(avShade(c.sk, 0.9));
+      for (let r = 0; r < 3; r++) for (const sd of [-1, 1]) add(body, avBox(D.tw * 0.15, th * 0.1, 0.03), ab, sd * D.tw * 0.085, D.ty0 + th * (0.1 + r * 0.13), fz - 0.012);
+    }
+    add(body, avCyl(D.hw * 0.29, D.hw * 0.32, 0.1), S, 0, D.neckY - 0.04);              // 脖子
+    head = new THREE.Group();
+    head.position.y = D.neckY;
+    body.add(head);
+    const { hw, hh, hd } = D;
+    add(head, avBox(hw, hh, hd), S, 0, hh / 2);
+    for (const sd of [-1, 1]) add(head, avBox(0.03, 0.055, 0.045), S, sd * (hw / 2 + 0.012), hh * 0.46);
+    const eyeY = hh * 0.61, ez = -hd / 2;
+    const H = avMat(c.hrc);
+    // 头发
+    if (c.hair !== 'none') {
+      add(head, avBox(hw + 0.016, 0.05, hd + 0.016), H, 0, hh + 0.012);
+      add(head, avBox(hw + 0.016, hh * 0.55, 0.03), H, 0, hh * 0.7, hd / 2 + 0.008);
+      for (const sd of [-1, 1]) add(head, avBox(0.014, hh * 0.32, hd * 0.55), H, sd * (hw / 2 + 0.006), hh * 0.8, 0.02);
+      if (c.hair === 'long') {
+        add(head, avBox(hw + 0.03, hh * 1.15, 0.05), H, 0, hh * 0.38, hd / 2 + 0.02);
+        for (const sd of [-1, 1]) add(head, avBox(0.03, hh * 0.85, hd * 0.75), H, sd * (hw / 2 + 0.016), hh * 0.5, 0.03);
+      } else if (c.hair === 'bun') {
+        add(head, avBox(0.095, 0.085, 0.095), H, 0, hh + 0.075, 0.035);
+      }
+    }
+    // 眼睛 / 眼镜 / 眉毛
+    for (const sd of [-1, 1]) {
+      const ex = 0.047 * sd;
+      if (c.gl === 'frame') {
+        add(head, avBox(0.078, 0.05, 0.014), dark, ex, eyeY, ez - 0.003);
+        add(head, avBox(0.058, 0.032, 0.006), S, ex, eyeY, ez - 0.009);
+        add(head, avBox(0.02, 0.02, 0.004), dark, ex, eyeY - 0.002, ez - 0.013);
+      } else if (c.gl === 'sun') {
+        add(head, avBox(0.08, 0.042, 0.016), avMat('#121317', 'gloss'), ex, eyeY, ez - 0.004);
+      } else {
+        add(head, avBox(0.022, 0.026, 0.006), dark, ex, eyeY, ez - 0.003);
+        add(head, avBox(0.05, 0.012, 0.008), c.hair === 'none' ? dark : H, ex, eyeY + 0.035, ez - 0.004);
+      }
+    }
+    if (c.gl !== 'none') add(head, avBox(0.04, 0.012, 0.012), dark, 0, eyeY + 0.01, ez - 0.003);
+    // 胡子 / 嘴
+    const B = avMat('#2e2f33');
+    if (c.bd === 'full') {
+      add(head, avBox(hw + 0.008, 0.07, hd * 0.58), B, 0, 0.03, -hd * 0.22);
+      add(head, avBox(hw * 0.58, 0.06, 0.04), B, 0, 0.012, ez + 0.002);
+    }
+    if (c.bd === 'full' || c.bd === 'stache') add(head, avBox(0.09, 0.02, 0.02), B, 0, hh * 0.355, ez - 0.003);
+    if (c.bd !== 'full') add(head, avBox(0.05, 0.014, 0.006), dark, 0, hh * 0.24, ez - 0.003);
+    const topY = c.hair === 'none' ? hh : hh + 0.03;
+    avHat(head, c, hw, hd, topY, [hw / 2 + 0.03, hh * 0.5]);
+    headTop = D.neckY + topY;
   }
-  mesh(AV_GEO.bridge, M.frame, head);
-  mesh(AV_GEO.cap, M.cap, head);
-  mesh(AV_GEO.brim, M.cap, head);
-  // 手臂：肩 → 肘两级转轴；+X 为人物右手（面朝 -Z），右手端咖啡
+  tagY = headTop + (c.hat === 'top' ? 0.42 : c.hat === 'none' ? 0.2 : 0.28);
+
+  // ---- 手臂：肩 → 肘两级转轴；+X 为人物右手（面朝 -Z），右手拿东西 ----
   const arms = [-1, 1].map(sd => {
     const sh = new THREE.Group();
-    sh.position.set(0.245 * sd, AV_SH_Y, 0);
-    mesh(AV_GEO.sleeve, M.shirt, sh);
-    const el = new THREE.Group();
-    el.position.y = -0.22;
-    sh.add(el);
-    mesh(AV_GEO.forearm, M.skin, el);
-    mesh(AV_GEO.hand, M.skin, el);
-    if (sd > 0 && L.cupOn) {
-      const cup = new THREE.Group();
-      cup.position.set(0, -0.28, -0.045);
-      mesh(AV_GEO.cup, M.cup, cup); mesh(AV_GEO.lid, M.lid, cup);
-      cup.rotation.x = -1.25;                // 抵消肩 + 肘的转角，杯子保持竖直
-      el.add(cup);
-    }
+    sh.position.set(D.shX * sd, D.shY, 0);
     body.add(sh);
-    return { sh, el, cup: sd > 0 && L.cupOn };
+    const el = new THREE.Group();
+    el.position.y = -D.upper;
+    sh.add(el);
+    let handY;
+    if (sausage) {
+      const A = avMat(avShade(c.tc, 0.88));
+      add(sh, avCap(D.foreR, D.upper - D.foreR), A, 0, -D.upper / 2);
+      add(el, avCap(D.foreR * 0.95, D.fore - D.foreR), A, 0, -D.fore / 2);
+      handY = -D.fore + 0.02;
+    } else {
+      if (longSleeve) add(sh, avBox(D.slW, D.upper + 0.04, D.slW * 1.08), T, 0, -D.upper / 2 + 0.01);
+      else {
+        add(sh, avCyl(D.foreR * 1.25, D.foreR * 1.15, D.upper, 6), S, 0, -D.upper / 2);     // 上臂（光膀子 / 短袖露出）
+        if (c.top !== 'none') add(sh, avBox(D.slW, D.upper * 0.62, D.slW * 1.08), T, 0, -D.upper * 0.27);
+      }
+      add(el, avCyl(D.foreR, D.foreR * 0.88, D.fore, 6), longSleeve ? T : S, 0, -D.fore / 2);
+      handY = -D.fore - 0.04;
+      add(el, avBox(D.foreR * 1.75, 0.095, D.foreR * 1.4), S, 0, handY);
+    }
+    let hold = false;
+    if (sd > 0 && c.hold !== 'none') {
+      hold = true;
+      const it = new THREE.Group();
+      it.position.set(0, handY, -0.045);
+      it.rotation.x = -1.25;                 // 抵消肩 + 肘的转角，手里的东西保持竖直
+      el.add(it);
+      if (c.hold === 'coffee') {
+        add(it, avCyl(0.042, 0.034, 0.12, 8), avMat('#b98c5e'));
+        add(it, avCyl(0.046, 0.046, 0.025, 8), avMat('#1d1f22'), 0, 0.07);
+      } else {
+        const ph = add(it, avBox(0.072, 0.14, 0.012), avMat('#1d1f22', 'gloss'), 0, 0.02, -0.01);
+        ph.rotation.x = 0.9;
+        add(ph, avBox(0.062, 0.12, 0.002), avMat('#5c8fd6', 'gloss'), 0, 0, -0.007);
+      }
+    }
+    return { sh, el, hold };
   });
-  // 腿：胯 → 膝两级转轴
+
+  // ---- 腿：胯 → 膝两级转轴 ----
   const legs = [-1, 1].map(sd => {
     const hip = new THREE.Group();
-    hip.position.set(0.092 * sd, AV_HIP, 0);
-    mesh(AV_GEO.thigh, M.pants, hip);
-    const knee = new THREE.Group();
-    knee.position.y = -AV_KNEE;
-    hip.add(knee);
-    mesh(AV_GEO.shin, M.pants, knee);
-    mesh(AV_GEO.cuff, M.pants, knee);
-    mesh(AV_GEO.shoe, M.shoe, knee);
-    mesh(AV_GEO.sole, M.sole, knee);
-    mesh(AV_GEO.lace, M.lace, knee);
+    hip.position.set(D.legX * sd, D.hip, 0);
     g.add(hip);
+    const knee = new THREE.Group();
+    knee.position.y = -D.knee;
+    hip.add(knee);
+    const low = D.hip - D.knee;                // 膝盖到地面
+    if (sausage) {
+      add(hip, avCap(D.legR, D.knee - D.legR), P, 0, -D.knee / 2);
+      add(knee, avCap(D.legR * 0.95, low - 0.06 - D.legR), P, 0, -(low - 0.06) / 2);
+      add(knee, avBox(0.1, 0.06, 0.15), avMat(avShade(c.pc, 0.6)), 0, -low + 0.03, -0.025);
+    } else {
+      const shoeH = 0.105, shin = low - shoeH;
+      const skinLeg = c.pt === 'short';
+      if (skinLeg) {
+        add(hip, avCyl(D.legR * 0.92, D.legR * 0.86, D.knee, 6), S, 0, -D.knee / 2);
+        add(hip, avCyl(D.legR * 1.12, D.legR * 1.18, D.knee * 0.72, 6), P, 0, -D.knee * 0.36);
+        add(knee, avCyl(D.legR * 0.82, D.legR * 0.72, shin, 6), S, 0, -shin / 2);
+        add(knee, avCyl(D.legR * 0.8, D.legR * 0.8, 0.05, 6), avMat('#f2efe6'), 0, -shin + 0.03);   // 袜口
+      } else {
+        add(hip, avCyl(D.legR * 1.05, D.legR * 0.95, D.knee, 6), P, 0, -D.knee / 2);
+        add(knee, avCyl(D.legR * 0.92, D.legR * 0.87, shin, 6), P, 0, -shin / 2);
+        add(knee, avCyl(D.legR * 1.03, D.legR * 1.03, 0.075, 6), P, 0, -shin + 0.03);           // 卷边裤脚
+      }
+      add(knee, avBox(D.footW, 0.075, D.footL), avMat('#1b1d21'), 0, -low + 0.0675, -0.035);
+      add(knee, avBox(D.footW + 0.008, 0.03, D.footL + 0.012), avMat('#e9e0cf'), 0, -low + 0.015, -0.035);
+      add(knee, avBox(D.footW * 0.64, 0.012, D.footL * 0.38), avMat('#d9d3c6'), 0, -low + 0.105, -D.footL * 0.38);
+    }
     return { hip, knee };
   });
-  return { body, head, arms, legs };
+  return { root: g, body, head, arms, legs, sitHip: D.hip - D.legR, H: headTop, tagY };
 }
+
+const AV_BLOB = new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.16, depthWrite: false });
+const AV_BLOB_GEO = new THREE.CircleGeometry(0.32, 24);
+const _avV = new THREE.Vector3();
 function makeAvatar(peer) {
   const g = new THREE.Group();
   g.name = 'Avatar_' + peer.id;
-  const parts = avBuildBody(g, avMats(peer.skin), avLook(peer.skin));
-  const blob = new THREE.Mesh(AV_GEO.blob, AV_BLOB);
+  const parts = avBuild(peer.skin);
+  g.add(parts.root);
+  const blob = new THREE.Mesh(AV_BLOB_GEO, AV_BLOB);
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.renderOrder = 2;
+  if (avDecode(peer.skin).b === 'm') blob.scale.setScalar(1.4);
   g.add(blob);
   g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
   const tagEl = document.createElement('div');
@@ -4268,7 +4461,7 @@ function makeAvatar(peer) {
   tagEl.style.background = peer.color;
   tagEl.textContent = peer.name;
   const tag = new CSS2DObject(tagEl);
-  tag.position.y = AV_HEIGHT + 0.2;
+  tag.position.y = parts.tagY;
   g.add(tag);
   g.visible = false; tag.visible = false;
   scene.add(g);
@@ -4280,6 +4473,30 @@ function disposeAvatar(p) {
   A.tag.removeFromParent(); A.tagEl.remove();
   A.group.removeFromParent();           // 几何体与材质为全局共享缓存，不逐个释放
   p.avatar = null;
+}
+// 人物姿态动画（远端人物与形象预览共用）：行走摆臂屈膝、奔跑、跳跃收腿、坐姿（大腿抬平、小腿垂下）
+function avPose(av, dt, spd, sitK, air, pitch) {
+  const walk = Math.min(1, spd / 2.4) * (1 - sitK) * (1 - air);
+  const run = Math.min(1, Math.max(0, (spd - 3) / 2.4));
+  av.phase += dt * (3.2 + spd * 1.9);
+  const amp = (0.42 + 0.3 * run) * walk;
+  const sw = Math.sin(av.phase) * amp;
+  av.legs.forEach((L, i) => {
+    const ph = i === 0 ? sw : -sw;
+    const bend = Math.max(0, i === 0 ? -Math.sin(av.phase) : Math.sin(av.phase)) * (0.5 + 0.5 * run) * walk;
+    L.hip.rotation.x = ph + sitK * Math.PI / 2 + air * (i === 0 ? 0.6 : -0.15);
+    L.knee.rotation.x = -bend - sitK * Math.PI / 2 - air * (i === 0 ? 0.9 : 0.3);
+  });
+  av.arms.forEach((A, i) => {
+    const ph = i === 0 ? -sw * 0.85 : sw * 0.85;
+    A.sh.rotation.x = (A.hold ? ph * 0.3 + 0.1 : ph) + sitK * 0.35 + air * -0.5;
+    A.sh.rotation.z = (i === 0 ? -0.08 : 0.08) * (1 + air * 3);
+    A.el.rotation.x = A.hold ? 1.15 - sitK * 0.3 : 0.12 + 0.5 * run * walk + sitK * 0.6;
+  });
+  av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.03 * walk;
+  av.body.rotation.x = -Math.min(0.16, spd * 0.028) * (1 - sitK);
+  av.head.rotation.x = THREE.MathUtils.clamp((pitch || 0) * 0.7, -0.6, 0.6);
+  return walk;
 }
 function updateAvatar(p, now) {
   const s = p.av;
@@ -4295,6 +4512,7 @@ function updateAvatar(p, now) {
     p.avatar = makeAvatar(p);
     Object.assign(p.avatar, { yaw: old.yaw, sitK: old.sitK, last: old.last });
     p.avatar.group.position.copy(old.group.position);
+    p.avatar.group.rotation.y = old.yaw;
     p.avatar.group.visible = old.group.visible; p.avatar.tag.visible = old.tag.visible;
   }
   if (!p.avatar) p.avatar = makeAvatar(p);
@@ -4326,32 +4544,62 @@ function updateAvatar(p, now) {
   av.sitK += (sitGoal - av.sitK) * Math.min(1, 10 * dt);
   if (Math.abs(sitGoal - av.sitK) < 0.002) av.sitK = sitGoal;
   const sitK = av.sitK, air = q.air && !s.sit ? 1 : 0;
-  const sitDrop = sitK * ((s.st || SEAT_TOP) - AV_SIT_HIP);
+  const sitDrop = sitK * ((s.st || SEAT_TOP) - av.sitHip);
   av.group.position.y = q.y + sitDrop;                      // 坐下时随动作平滑下沉到座面
   av.blob.position.y = 0.006 - sitDrop;                     // 影子始终贴地
-  const walk = Math.min(1, av.spd / 2.4) * (1 - sitK) * (1 - air);
-  const run = Math.min(1, Math.max(0, (av.spd - 3) / 2.4));
-  av.phase += dt * (3.2 + av.spd * 1.9);
-  const amp = (0.42 + 0.3 * run) * walk;
-  const sw = Math.sin(av.phase) * amp;
-  // 腿：行走前后摆动、后摆时屈膝；坐姿大腿抬平（+90° 朝前）、小腿垂下（膝 -90°）；跳跃收腿
-  av.legs.forEach((L, i) => {
-    const ph = i === 0 ? sw : -sw;
-    const bend = Math.max(0, i === 0 ? -Math.sin(av.phase) : Math.sin(av.phase)) * (0.5 + 0.5 * run) * walk;
-    L.hip.rotation.x = ph + sitK * Math.PI / 2 + air * (i === 0 ? 0.6 : -0.15);
-    L.knee.rotation.x = -bend - sitK * Math.PI / 2 - air * (i === 0 ? 0.9 : 0.3);
-  });
-  // 手臂：与腿反向摆动；端杯的右手肘部弯曲保持杯子在胸前
-  av.arms.forEach((A, i) => {
-    const ph = i === 0 ? -sw * 0.85 : sw * 0.85;
-    A.sh.rotation.x = (A.cup ? ph * 0.3 + 0.1 : ph) + sitK * 0.35 + air * -0.5;
-    A.sh.rotation.z = (i === 0 ? -0.08 : 0.08) * (1 + air * 3);
-    A.el.rotation.x = A.cup ? 1.15 - sitK * 0.3 : 0.12 + 0.5 * run * walk + sitK * 0.6;
-  });
-  av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.03 * walk;
-  av.body.rotation.x = -Math.min(0.16, av.spd * 0.028) * (1 - sitK);
-  av.head.rotation.x = THREE.MathUtils.clamp((q.pitch || 0) * 0.7, -0.6, 0.6);
+  const walk = avPose(av, dt, av.spd, sitK, air, q.pitch);
   return gap > 0.002 || Math.abs(dy) > 0.001 || av.spd > 0.03 || walk > 0.01 || sitK !== sitPrev;
+}
+
+// ================= 形象工坊：3D 实时预览 + 逐项自定义（体型 / 肤色 / 上衣 / 裤子 / 发型 / 帽子 / 眼镜 / 胡子 / 手持） =================
+let avPrev = null;
+function avPreviewKit() {
+  if (avPrev) return avPrev;
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.AgXToneMapping;
+  r.toneMappingExposure = 1.05;
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a4, 1.7));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+  sun.position.set(-2, 4, -3);
+  sc.add(sun);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.1, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.002;
+  sc.add(floor);
+  const cam = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
+  avPrev = { r, sc, cam, cur: null, floor };
+  return avPrev;
+}
+function avPreviewShow(code) {
+  const K = avPreviewKit();
+  if (K.cur) K.sc.remove(K.cur.root);
+  K.cur = avBuild(code);
+  K.cur.phase = 0;
+  K.sc.add(K.cur.root);
+  K.floor.scale.setScalar(avDecode(code).b === 'm' ? 1.35 : 1);
+  return K;
+}
+function avPreviewRender(w, h, turn) {
+  const K = avPrev, Ht = Math.max(1.75, K.cur.H + 0.15);
+  K.r.setSize(w, h, false);
+  K.cam.aspect = w / h;
+  K.cam.updateProjectionMatrix();
+  const d = 1.15 * (Ht * 0.62) / Math.tan(THREE.MathUtils.degToRad(13)) / Math.min(1, K.cam.aspect * 1.6);
+  K.cam.position.set(Math.sin(turn) * d, Ht * 0.56, -Math.cos(turn) * d);
+  K.cam.lookAt(0, Ht * 0.5, 0);
+  K.r.render(K.sc, K.cam);
+}
+const avThumbCache = new Map();
+function avThumb(code) {
+  if (avThumbCache.has(code)) return avThumbCache.get(code);
+  avPreviewShow(code);
+  avPose(avPrev.cur, 0, 0, 0, 0, 0);
+  avPreviewRender(96, 120, 0.42);
+  const url = avPrev.r.domElement.toDataURL('image/png');
+  avThumbCache.set(code, url);
+  return url;
 }
 
 function sweepOrphanPeerTags() {
@@ -4619,27 +4867,171 @@ let authResolver = null;
 let authOnlyName = false;
 let authSkinSel = null;
 const authSkins = document.getElementById('auth-skins');
+// ---- 昵称弹窗里的形象选择：18 个预设缩略图 + 当前自定义形象 + 「自定义」入口 ----
 function renderSkinPicker() {
-  authSkinSel = mySkin();
-  authSkins.replaceChildren(...AV_SKINS.map(k => {
+  if (!authSkinSel) authSkinSel = mySkin();
+  const tile = (code, title) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(k === authSkinSel));
-    b.title = '颜色 ' + (AV_SKINS.indexOf(k) + 1);
-    const L = avLook(k);
-    b.innerHTML = '<span class="av-ico"><i class="cap"></i><i class="face"></i><i class="shirt"></i><i class="pants"></i></span>';
-    for (const [n, v] of [['--shirt', L.shirt], ['--pants', L.pants], ['--skin', L.skin], ['--cap', L.cap]]) b.style.setProperty(n, v);
-    b.onclick = () => {
-      authSkinSel = k;
-      for (const x of authSkins.children) x.setAttribute('aria-checked', String(x === b));
-    };
+    b.setAttribute('aria-checked', String(code === authSkinSel));
+    b.title = title;
+    b.innerHTML = `<img alt="" src="${avThumb(code)}">`;
+    b.onclick = () => { authSkinSel = code; renderSkinPicker(); };
     return b;
-  }));
+  };
+  const kids = AV_PRESET_CODES.map((c, i) => tile(c, AV_PRESETS[i][0]));
+  const cur = AV_SKINS.includes(authSkinSel) ? AV_PRESET_CODES[AV_SKINS.indexOf(authSkinSel)] : authSkinSel;
+  if (!AV_PRESET_CODES.includes(cur)) kids.push(tile(authSkinSel, '我的自定义形象'));
+  const ed = document.createElement('button');
+  ed.type = 'button';
+  ed.className = 'skin-edit';
+  ed.title = '自定义形象';
+  ed.textContent = '✎ 自定义';
+  ed.onclick = () => openAvatarEditor(authSkinSel, code => { authSkinSel = code; renderSkinPicker(); });
+  kids.push(ed);
+  authSkins.replaceChildren(...kids);
 }
+
+const AV_PAL_SKIN = ['#f0c4a1', '#e2a982', '#d49a70', '#c4865f', '#8d5a3b', '#5fa04e', '#5b8bd6', '#9aa5b1'];
+const AV_PAL_CLOTH = ['#f2efe6', '#1f2226', '#8c96a3', '#8fb8de', '#2d9cdb', '#2b3a55', '#26a69a', '#6fcf97', '#f2c94c', '#ff7a1a', '#e25c4f', '#f4a6b8', '#9b51e0'];
+const AV_PAL_HAIR = ['#1d1d1f', '#3b2a20', '#5a3a22', '#a0522d', '#d8b26e', '#c9ccd1', '#e25c4f', '#5b8bd6'];
+const avModal = document.getElementById('av-modal');
+const avStage = document.getElementById('av-stage');
+const avCtrls = document.getElementById('av-ctrls');
+const avEd = { cfg: null, onSave: null, turn: 0.45, drag: null, raf: 0, last: 0 };
+function avEditSet(k, v) {
+  avEd.cfg[k] = v;
+  avEditRefresh();
+}
+function avEditRefresh() {
+  const code = avEncode(avEd.cfg);
+  avPreviewShow(code);
+  avStage.prepend(avPrev.r.domElement);
+  renderAvatarCtrls();
+}
+function renderAvatarCtrls() {
+  const c = avEd.cfg, sausage = c.b === 's', code = avEncode(c);
+  const row = (label, ...nodes) => {
+    const r = document.createElement('div');
+    r.className = 'av-row';
+    const l = document.createElement('span');
+    l.textContent = label;
+    const o = document.createElement('div');
+    o.className = 'opts';
+    o.append(...nodes.filter(Boolean));
+    r.append(l, o);
+    return r;
+  };
+  const seg = k => {
+    const s = document.createElement('div');
+    s.className = 'av-seg';
+    for (const [v, t] of AV_OPTS[k]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = t;
+      b.setAttribute('aria-pressed', String(c[k] === v));
+      b.onclick = () => avEditSet(k, v);
+      s.append(b);
+    }
+    return s;
+  };
+  const colors = (k, pal) => {
+    const s = document.createElement('div');
+    s.className = 'av-sws';
+    for (const v of pal) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'av-sw';
+      b.style.background = v;
+      b.title = v;
+      b.setAttribute('aria-pressed', String(c[k] === v));
+      b.onclick = () => avEditSet(k, v);
+      s.append(b);
+    }
+    const inp = document.createElement('input');
+    inp.type = 'color';
+    inp.value = c[k];
+    inp.title = '任意颜色';
+    inp.oninput = () => { c[k] = inp.value; avPreviewShow(avEncode(c)); avStage.prepend(avPrev.r.domElement); };
+    inp.onchange = () => avEditSet(k, inp.value);
+    s.append(inp);
+    return s;
+  };
+  const presets = document.createElement('div');
+  presets.className = 'av-presets';
+  AV_PRESET_CODES.forEach((pc, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = AV_PRESETS[i][0];
+    b.setAttribute('aria-checked', String(pc === code));
+    b.innerHTML = `<img alt="" src="${avThumb(pc)}">`;
+    b.onclick = () => { avEd.cfg = avDecode(pc); avEditRefresh(); };
+    presets.append(b);
+  });
+  avPreviewShow(code);                         // 生成缩略图会占用预览画布，重新放回当前形象
+  avStage.prepend(avPrev.r.domElement);
+  avCtrls.replaceChildren(
+    presets,
+    row('体型', seg('b')),
+    sausage ? null : row('肤色', colors('sk', AV_PAL_SKIN)),
+    row(sausage ? '身体' : '上衣', sausage ? null : seg('top'), colors('tc', AV_PAL_CLOTH)),
+    row(sausage ? '腿' : '裤子', sausage ? null : seg('pt'), colors('pc', AV_PAL_CLOTH)),
+    sausage ? null : row('发型', seg('hair'), colors('hrc', AV_PAL_HAIR)),
+    row('帽子', seg('hat'), c.hat === 'none' ? null : colors('hc', AV_PAL_CLOTH)),
+    sausage ? null : row('眼镜', seg('gl')),
+    sausage ? null : row('胡子', seg('bd')),
+    row('手持', seg('hold')),
+  );
+}
+function avEditLoop(now) {
+  if (avModal.hidden) { avEd.raf = 0; return; }
+  const dt = avEd.last ? Math.min(0.05, (now - avEd.last) / 1000) : 0;
+  avEd.last = now;
+  if (!avEd.drag) avEd.turn += dt * 0.35;
+  const r = avStage.getBoundingClientRect();
+  if (avPrev?.cur && r.width > 0) {
+    if (avPrev.r.domElement.parentNode !== avStage) avStage.prepend(avPrev.r.domElement);
+    avPose(avPrev.cur, dt, 0, 0, 0, 0);
+    avPreviewRender(Math.round(r.width), Math.round(r.height), avEd.turn);
+  }
+  avEd.raf = requestAnimationFrame(avEditLoop);
+}
+function openAvatarEditor(code = mySkin(), onSave = null) {
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  avEd.cfg = avDecode(code);
+  avEd.onSave = onSave;
+  avModal.hidden = false;
+  avEditRefresh();
+  avEd.last = 0;
+  if (!avEd.raf) avEd.raf = requestAnimationFrame(avEditLoop);
+}
+avStage.addEventListener('pointerdown', e => { avEd.drag = { x: e.clientX, t: avEd.turn }; avStage.setPointerCapture(e.pointerId); });
+avStage.addEventListener('pointermove', e => { if (avEd.drag) avEd.turn = avEd.drag.t - (e.clientX - avEd.drag.x) * 0.012; });
+avStage.addEventListener('pointerup', () => { avEd.drag = null; });
+avStage.addEventListener('pointercancel', () => { avEd.drag = null; });
+document.getElementById('av-cancel').onclick = () => { avModal.hidden = true; };
+document.getElementById('av-rand').onclick = () => {
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const c = {};
+  for (const k of AV_FIELDS) c[k] = AV_COLOR_FIELDS.has(k) ? pick(k === 'sk' ? AV_PAL_SKIN : k === 'hrc' ? AV_PAL_HAIR : AV_PAL_CLOTH) : pick(AV_OPTS[k])[0];
+  avEd.cfg = c;
+  avEditRefresh();
+};
+document.getElementById('av-save').onclick = () => {
+  const code = avEncode(avEd.cfg);
+  avModal.hidden = true;
+  if (avEd.onSave) { avEd.onSave(code); return; }    // 从昵称弹窗进入：由昵称弹窗统一保存
+  myAuth.skin = code;
+  saveAuth(myAuth);
+  collab.syncPresence();
+  showToast('形象已更新，其他成员会看到你的新样子', false, 2200);
+};
+document.getElementById('btn-fp-look').onclick = () => openAvatarEditor();
 
 function openAuthDialog(onlyName = false) {
   authOnlyName = onlyName;
+  authSkinSel = null;
   renderSkinPicker();
   authSubmit.textContent = onlyName ? '保存' : '确认进入';
   document.getElementById('auth-title').textContent = onlyName ? '昵称与形象' : '进入团队协作编辑';
