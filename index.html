@@ -3786,7 +3786,7 @@ cv.addEventListener('pointerup', e => {
     setRay(e);
     const dh = doorRayHit(ray);
     const itemDist = down.it && pick.lastPoint ? pick.lastPoint.distanceTo(camera.position) : Infinity;
-    if (dh && dh.distance <= itemDist + 0.05 && mode === 'office') { toggleDoor(dh.door, camera.position); down = null; return; }
+    if (dh && dh.distance <= itemDist + 0.05 && mode === 'office' && !(dh.door.booth && uiMode === 'edit')) { toggleDoor(dh.door, camera.position); down = null; return; }
     select(down.it);
   }
   down = null;
@@ -4267,7 +4267,7 @@ function updateAvatar(p, now) {
     av.yaw = s.yaw;
   }
   const k = 1 - Math.exp(-12 * dt);
-  _avV.set(s.x, s.y + (s.sit && av.blocky ? AV_SIT_LIFT : 0), s.z);
+  _avV.set(s.x, s.y + (s.sit && av.blocky ? (s.st || SEAT_TOP) - SIT_HIP : 0), s.z);
   const gap = av.group.position.distanceTo(_avV);
   if (gap > 4) av.group.position.copy(_avV); else av.group.position.lerp(_avV, k);
   let dy = s.yaw - av.yaw;
@@ -4684,13 +4684,14 @@ const collab = (() => {
       ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color, editing: msg.editing, joinedAt: msg.joinedAt, cam: msg.cam });
       if (ensureUniqueMyColor()) syncPresence();
       if (msg.sel !== undefined) setRemoteLock(msg.peerId, msg.name, msg.color, msg.sel, !!msg.selEdit, !!msg.dragging);
+      if (Array.isArray(msg.doors)) for (const [id, sg] of msg.doors) applyDoorState(id, true, sg);
       renderPresenceUI();
       if (msg.needReply && bc) {
         bc.postMessage({
           type: 'hello', peerId: myPeerId, name: myDisplayName(), color: myColor,
           editing: uiMode === 'edit', joinedAt: myJoinedAt,
           sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
-          cam: camSnapshot(), needReply: false,
+          cam: camSnapshot(), doors: openDoorsList(), needReply: false,
         });
       }
       return;
@@ -4716,7 +4717,7 @@ const collab = (() => {
       if (!peer) return;
       peer.avOn = true;
       if (msg.skin) peer.skin = msg.skin;
-      peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, sit: !!msg.sit, chair: msg.chair || null, at: performance.now() };
+      peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, sit: !!msg.sit, chair: msg.chair || null, st: +msg.st || SEAT_TOP, at: performance.now() };
       redraw();
       return;
     }
@@ -5303,6 +5304,96 @@ function setupDoors(root) {
     }
     doors.set(obj.name, d);
   }
+  setupBoothDoor();
+}
+
+// ---------- 静音房（Booth_pod）：正面中间单开玻璃门，合页在南侧、把手在北侧，向外（西）开；舱体碰撞改为四面墙 + 门 ----------
+const BOOTH_DOOR_W = 0.8;
+let booth = null;   // { it, gx, hd, hw }
+function setupBoothDoor() {
+  const it = items.get('Booth_pod');
+  if (!it) return;
+  const obj = it.obj;
+  obj.updateMatrixWorld(true);
+  const inv = obj.matrixWorld.clone().invert();
+  const shell = [];
+  obj.traverse(o => {
+    if (!o.isMesh) return;
+    for (let a = o; a && a !== obj; a = a.parent) if (/^(Sofa_|Table_|Seat_|Chair_)/.test(a.name)) return;
+    shell.push(o);
+  });
+  if (!shell.length) return;
+  // 门扇：正面玻璃平面外侧的薄片 + 外侧把手（门洞宽 0.8m，门扇不含上下横料与两侧门框）
+  const lb = it.localBox;
+  const hd = -(lb.x0 + 0.055), hw = lb.z1 - 0.04;      // 舱体半进深 / 半宽（扣掉外凸的把手与顶框圆角）
+  const gx = -hd + 0.02;                               // 正面玻璃所在平面
+  const isLeaf = (cx, cy, cz) => cx < gx - 0.002 && cx > gx - 0.12 && Math.abs(cz) < BOOTH_DOOR_W / 2 - 0.01 && cy > 0.12 && cy < 2.12;
+  const rest = new Map(), leaf = new Map();
+  let leafX = 0, leafN = 0;
+  for (const m of shell) {
+    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone());
+    for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    const P = g.attributes.position, N = g.attributes.normal;
+    for (let i = 0; i < P.count; i += 3) {
+      const cx = (P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, cy = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, cz = (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3;
+      const inLeaf = isLeaf(cx, cy, cz);
+      const bm = inLeaf ? leaf : rest;
+      if (!bm.has(m)) bm.set(m, { pos: [], nor: [] });
+      const e = bm.get(m);
+      for (let k = 0; k < 3; k++) {
+        e.pos.push(P.getX(i + k), P.getY(i + k), P.getZ(i + k));
+        if (N) e.nor.push(N.getX(i + k), N.getY(i + k), N.getZ(i + k)); else e.nor.push(0, 1, 0);
+      }
+      if (inLeaf) { leafX += cx; leafN++; }
+    }
+  }
+  if (!leafN) return;
+  const hingeZ = BOOTH_DOOR_W / 2 - 0.02, hingeX = leafX / leafN;
+  const pivot = new THREE.Object3D();
+  pivot.name = 'Door_booth';
+  pivot.position.set(hingeX, 0, hingeZ);
+  obj.add(pivot);
+  const mk = (bm, holder, ox, oz) => {
+    for (const [m, e] of bm) {
+      const pos = new Float32Array(e.pos);
+      for (let i = 0; i < pos.length; i += 3) { pos[i] -= ox; pos[i + 2] -= oz; }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(e.nor), 3));
+      const mesh = new THREE.Mesh(g, m.material);
+      mesh.castShadow = m.castShadow; mesh.receiveShadow = m.receiveShadow; mesh.renderOrder = m.renderOrder;
+      holder.add(mesh);
+    }
+  };
+  for (const m of shell) m.parent.remove(m);
+  mk(rest, obj, 0, 0);
+  mk(leaf, pivot, hingeX, hingeZ);
+  // 门扇从合页（南侧 +Z）指向 -Z；绕 Y 轴正转时门扇转向 -X（舱外）
+  doors.set('Door_booth', { name: 'Door_booth', obj: pivot, leaves: [{ pivot, dx: 1 }], double: false, booth: true, open: false, sign: 1, cur: 0, goal: 0 });
+  booth = { it, gx, hd, hw };
+}
+// 第一人称下静音房的碰撞体：背板、两侧、正面门两侧固定玻璃、门扇（关着时）、两张沙发与小桌（矮，可跳上）
+function boothOBBs() {
+  const { it, gx, hd, hw } = booth;
+  const px = it.obj.position.x, pz = it.obj.position.z, r = yaw(it.obj.quaternion);
+  const c = Math.cos(r), sn = Math.sin(r);
+  const box = (x0, x1, z0, z1, y0, y1) => {
+    const lcx = (x0 + x1) / 2, lcz = (z0 + z1) / 2;
+    return { cx: px + lcx * c + lcz * sn, cz: pz - lcx * sn + lcz * c, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, uxX: c, uxZ: -sn, uzX: sn, uzZ: c, y0, y1, name: 'Booth_pod' };
+  };
+  const H = 2.25, dw = BOOTH_DOOR_W / 2, SD = 0.58, sl = hd * 2 - 0.16;
+  const out = [
+    box(hd - 0.1, hd + 0.04, -hw, hw, 0, H),
+    box(-hd, hd, hw - 0.05, hw + 0.04, 0, H), box(-hd, hd, -hw - 0.04, -hw + 0.05, 0, H),
+    box(gx - 0.05, gx + 0.04, -hw, -dw, 0, H), box(gx - 0.05, gx + 0.04, dw, hw, 0, H),
+    box(-sl / 2 + 0.03, sl / 2 + 0.03, hw - 0.06 - SD, hw - 0.06, 0, 0.44),
+    box(-sl / 2 + 0.03, sl / 2 + 0.03, -hw + 0.06, -hw + 0.06 + SD, 0, 0.44),
+    box(hd - 0.66, hd - 0.05, -0.33, 0.33, 0, 0.75),
+  ];
+  const d = doors.get('Door_booth');
+  if (!d || d.cur < 0.35) out.push(box(gx - 0.05, gx + 0.04, -dw, dw, 0, H));
+  return out;
 }
 function doorPassable(name) { const d = doors.get(name); return !d || d.cur > 0.35; }
 function applyDoorState(name, open, sign) {
@@ -5343,8 +5434,26 @@ function doorRayHit(raycaster, maxDist = Infinity) {
 }
 
 // ================= 座椅：第一人称对准椅子按 E（或点击）坐下，WASD / 空格起身；他人看到坐姿 =================
-const SEAT_TOP = 0.485, SEAT_EYE = 1.2, AV_SIT_LIFT = 0.09;
+const SEAT_TOP = 0.485, SOFA_TOP = 0.44, SIT_HIP = 0.395, SIT_EYE_UP = 0.72;
 function chairOf(o) { for (; o; o = o.parent) if (/^Chair_/.test(o.name)) return o; return null; }
+const _seatV = new THREE.Vector3();
+// 命中椅子 → 坐这把椅子；命中沙发 → 坐离命中点最近的座位点（模型里的 Seat_* 标记）
+function seatOf(hit) {
+  const ch = chairOf(hit.object);
+  if (ch) return { node: ch, top: SEAT_TOP };
+  for (let o = hit.object; o; o = o.parent) {
+    if (!/^Sofa_/.test(o.name)) continue;
+    let best = null, bd = Infinity;
+    (o.parent || o).traverse(n => {
+      if (!/^Seat_/.test(n.name)) return;
+      const d = n.getWorldPosition(_seatV).setY(hit.point.y).distanceTo(hit.point);
+      if (d < bd) { bd = d; best = n; }
+    });
+    if (best && bd < 1.2) return { node: best, top: SOFA_TOP };
+    return null;
+  }
+  return null;
+}
 const _seatP = new THREE.Vector3(), _seatQ = new THREE.Quaternion();
 function seatPose(chair) {
   chair.updateMatrixWorld(true);
@@ -5382,6 +5491,7 @@ function fpMovableOBBs() {
   const out = [];
   for (const o of items.values()) {
     if (o.stored || o === fpCarry?.it) continue;
+    if (booth && o === booth.it) { out.push(...boothOBBs()); continue; }
     out.push(itemOBBAt(o, o.obj.position.x, o.obj.position.z, yaw(o.obj.quaternion)));
   }
   return out;
@@ -5542,8 +5652,8 @@ function fpFindTarget() {
   const ih = interactRay.intersectObjects([...pickRoots, ...occluders], true)[0];
   if (dh && (!ih || dh.distance <= ih.distance + 0.05)) return { kind: 'door', door: dh.door };
   if (ih && ih.distance < 2.4) {
-    const ch = chairOf(ih.object);
-    if (ch) return { kind: 'chair', chair: ch };
+    const st = seatOf(ih);
+    if (st) return { kind: 'chair', seat: st };
   }
   return null;
 }
@@ -5560,14 +5670,16 @@ function fpInteract() {
   const t = fpFindTarget();
   if (!t) return;
   if (t.kind === 'door') { toggleDoor(t.door, camera.position); fpTargetAt = 0; return; }
-  if (t.kind === 'chair') fpSitOn(t.chair);
+  if (t.kind === 'chair') fpSitOn(t.seat);
 }
-function fpSitOn(chair) {
+function fpSitOn(seat) {
+  if (seat && seat.isObject3D) seat = { node: seat, top: SEAT_TOP };
+  const chair = seat.node;
   const who = seatTakenBy(chair.name);
   if (who) { showToast(`${who.name} 正坐在这把椅子上`, true, 2000); return; }
   if (fpCarry) fpDrop();
   const s = seatPose(chair);
-  fp.sit = { chair, standX: fp.x, standZ: fp.z };
+  fp.sit = { chair, top: seat.top, standX: fp.x, standZ: fp.z };
   fp.keys.clear();
   fp.vx = fp.vy = fp.vz = 0;
   fp.yaw = s.yaw; fp.pitch = -0.1;
@@ -5581,11 +5693,12 @@ function fpStandUp() {
   if (!st) return;
   fp.sit = null;
   const s = seatPose(st.chair);
-  // 从椅子后方起身（避开桌子）；被挡时回到坐下前站的位置
-  fp.x = s.x - s.f.x * 0.6; fp.z = s.z - s.f.z * 0.6; fp.y = 0;
+  // 椅子从后方起身（避开桌子），靠墙的沙发从正前方起身；落点被挤开明显（说明在墙/家具里）就回到坐下前站的位置
+  const back = st.top === SOFA_TOP ? -0.5 : 0.6;
+  fp.x = s.x - s.f.x * back; fp.z = s.z - s.f.z * back; fp.y = 0;
   const bx = fp.x, bz = fp.z;
   resolveFPHorizontal(fpMovableOBBs());
-  if (Math.hypot(fp.x - bx, fp.z - bz) > 0.45 || !inFloor(fp.x, fp.z)) { fp.x = st.standX; fp.z = st.standZ; resolveFPHorizontal(fpMovableOBBs()); }
+  if (Math.hypot(fp.x - bx, fp.z - bz) > 0.15 || !inFloor(fp.x, fp.z)) { fp.x = st.standX; fp.z = st.standZ; resolveFPHorizontal(fpMovableOBBs()); }
   fp.vx = fp.vy = fp.vz = 0;
   fp.onGround = true;
   fpTargetAt = 0;
@@ -5595,7 +5708,7 @@ function fpStandUp() {
 function tickFPSeated(now) {
   const s = seatPose(fp.sit.chair);
   fp.x = s.x; fp.z = s.z; fp.y = 0;
-  camera.position.set(s.x + s.f.x * 0.04, SEAT_EYE, s.z + s.f.z * 0.04);
+  camera.position.set(s.x + s.f.x * 0.04, fp.sit.top + SIT_EYE_UP, s.z + s.f.z * 0.04);
   const cp = Math.cos(fp.pitch), sp = Math.sin(fp.pitch);
   const lx = -Math.sin(fp.yaw) * cp, ly = sp, lz = -Math.cos(fp.yaw) * cp;
   controls.target.set(camera.position.x + lx * 2, camera.position.y + ly * 2, camera.position.z + lz * 2);
@@ -5604,7 +5717,7 @@ function tickFPSeated(now) {
   fpUpdateInteract(now);
   collab.sendAvatar({
     x: +(s.x - s.f.x * 0.08).toFixed(3), y: 0, z: +(s.z - s.f.z * 0.08).toFixed(3),
-    yaw: +s.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2), spd: 0, air: false, sit: 1, chair: fp.sit.chair.name,
+    yaw: +s.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2), spd: 0, air: false, sit: 1, chair: fp.sit.chair.name, st: fp.sit.top,
   });
   return true;
 }
