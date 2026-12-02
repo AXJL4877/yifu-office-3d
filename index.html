@@ -108,6 +108,11 @@
   body[data-ui="browse"] .g-edit { display: none; }
   body[data-ui="edit"] .g-browse { display: none; }
   body[data-ui="edit"] #v-tower { display: none; }
+  .bar .caret { font-style: normal; font-size: 10px; opacity: 0.55; margin-left: 1px; }
+  .bar button.btn-icon { padding: 8px 10px; font-size: 16px; min-width: 34px; justify-content: center; }
+  .bar button.btn-fp { font-weight: 600; }
+  .menu-pop button small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .menu-pick button[aria-pressed="true"]::after { content: "✓"; color: var(--pick); font-weight: 700; }
 
   .bar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; flex: none; }
   .bar button {
@@ -383,7 +388,21 @@
     pointer-events: none; z-index: 15; display: none;
   }
   body.fp-mode.fp-locked #fp-crosshair { display: block; }
-  body[data-ui="edit"] #v-fp { display: none; }
+  .fp-edit-keys { display: none !important; }
+  body[data-ui="edit"] .fp-edit-keys { display: inline-flex !important; }
+  .fp-tip { color: rgba(241, 245, 249, 0.62); }
+  body.fp-locked .fp-tip { display: none; }
+  .fp-hud button.fp-edit-btn { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .fp-hud button.fp-edit-btn:hover { background: rgba(255, 255, 255, 0.24); }
+  body[data-ui="edit"] .fp-hud button.fp-edit-btn { background: var(--pick); color: #fff; }
+  body.fp-aim #fp-crosshair { background: var(--pick); width: 10px; height: 10px; margin: -5px 0 0 -5px; box-shadow: 0 0 0 2px #fff; }
+  body.fp-carry #fp-crosshair { background: transparent; width: 18px; height: 18px; margin: -9px 0 0 -9px; box-shadow: 0 0 0 2px var(--pick); }
+  body.fp-mode .bubble-wrap { display: none !important; }
+  .remote-avatar-tag {
+    pointer-events: none; user-select: none;
+    font: 600 11px/1 var(--font-text); color: #fff; padding: 4px 8px; border-radius: 999px;
+    white-space: nowrap; box-shadow: 0 2px 8px rgba(28, 37, 48, 0.25);
+  }
 
   /* ---------- 外部文件拖入遮罩 ---------- */
   #drop-mask {
@@ -432,10 +451,10 @@
         <details class="help-fold">
           <summary>快捷键与操作指南</summary>
           <dl class="h-list">
-            <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；点「第一人称」可用 WASD 漫游、Shift 奔跑、空格跳跃（可跳上桌椅）</dd>
+            <dt>视角</dt><dd>左键旋转 · 滚轮缩放 · 右键平移；点「第一人称」可用 WASD 漫游、Shift 奔跑、空格跳跃（可跳上桌椅），其他成员会看到你的人物</dd>
             <dt>协同</dt><dd>右上角可查看在线成员，点击对方头像可一键飞到 TA 正在看的视角；实时同步 3D 光标与拖拽</dd>
-            <dt>摆放</dt><dd>进入「编辑布局」后点选家具拖动；自带碰撞体积防穿墙/穿模，靠近自动对齐（Alt 忽略吸附）</dd>
-            <dt>画板与模型</dt><dd>点「＋ 画板」贴图片/视频/GIF/PDF/文字；点「＋ 模型」或直接拖入 GLB / GLTF / OBJ / STL / FBX 外部三维模型</dd>
+            <dt>摆放</dt><dd>点「✎ 编辑」后点选家具拖动；第一人称下点「✎ 摆放」，准星对准家具点击拿起、走到目标处再点击放下</dd>
+            <dt>画板与模型</dt><dd>编辑时点「＋ 添加」放画板（图片/视频/GIF/PDF/文字）或 3D 模型（GLB / GLTF / OBJ / STL / FBX），也可直接拖入文件</dd>
             <dt>快捷键</dt><dd>R 旋转（Shift+R 反向） · Delete 收纳或删除 · ⌘/Ctrl+Z 撤回 · Esc 取消</dd>
           </dl>
         </details>
@@ -461,10 +480,13 @@
 
   <div class="bottom">
     <div id="toast" class="toast" hidden></div>
-    <div id="ctx-hint" class="ctx-hint">点选工位或家具可移动，点「＋ 画板」贴图片 / 视频 / PDF / 文字</div>
-    <div id="fp-hud" class="fp-hud" aria-label="第一人称漫游控制">
-      <span class="fp-keys"><kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 奔跑 · <kbd>Space</kbd> 跳跃 · <span id="fp-look-tip">点击画面锁定视角（或拖动环顾）</span></span>
-      <button id="btn-exit-fp" type="button">退出第一人称</button>
+    <div id="ctx-hint" class="ctx-hint">点选家具即可移动 · 「＋ 添加」放画板或 3D 模型 · 也可直接把文件拖进画面</div>
+    <div id="fp-hud" class="fp-hud" aria-label="第一人称控制">
+      <span class="fp-keys"><kbd>WASD</kbd> 走 <kbd>Shift</kbd> 跑 <kbd>空格</kbd> 跳</span>
+      <span class="fp-keys fp-edit-keys"><kbd>点击</kbd> 拿起 / 放下 <kbd>R</kbd> 旋转 <kbd>滚轮</kbd> 远近 <kbd>Del</kbd> 收纳</span>
+      <span id="fp-look-tip" class="fp-tip">点击画面锁定视角</span>
+      <button id="btn-fp-edit" class="fp-edit-btn" type="button">✎ 摆放</button>
+      <button id="btn-exit-fp" type="button">退出</button>
     </div>
 
     <div class="bar-wrap">
@@ -485,31 +507,40 @@
         <button id="btn-cloud-cfg-2" type="button"><span>☁️ 云端协作设置…</span></button>
       </div>
 
+      <!-- 视角切换弹出层 -->
+      <div id="cam-pop" class="menu-pop menu-pick" hidden>
+        <button id="v-axo" type="button" aria-pressed="true"><span>轴测总览</span></button>
+        <button id="v-top" type="button" aria-pressed="false"><span>俯视平面</span></button>
+        <button id="v-eye" type="button" aria-pressed="false"><span>入口人视</span></button>
+        <button id="v-tower" type="button" aria-pressed="false"><span>整栋大楼</span></button>
+      </div>
+      <!-- 编辑态：添加内容弹出层 -->
+      <div id="add-pop" class="menu-pop" hidden>
+        <button id="t-board" type="button" aria-pressed="false"><span>画板<small>图片 / 视频 / GIF / PDF / 文字</small></span></button>
+        <button id="t-model" type="button"><span>3D 模型<small>GLB / GLTF / OBJ / STL / FBX</small></span></button>
+      </div>
+
       <div class="bar" role="toolbar" aria-label="视图与空间工具">
         <div class="bar-group">
-          <button id="v-axo" type="button" aria-pressed="true">轴测</button>
-          <button id="v-top" type="button" aria-pressed="false">俯视</button>
-          <button id="v-eye" type="button" aria-pressed="false">入口人视</button>
-          <button id="v-fp" type="button" aria-pressed="false" title="第一人称漫游：WASD 移动 / Shift 奔跑 / 空格跳跃">第一人称</button>
-          <button id="v-tower" type="button" aria-pressed="false">整栋大楼</button>
+          <button id="btn-cam" type="button" aria-expanded="false" title="切换视角"><span id="cam-name">轴测</span><i class="caret">▾</i></button>
+          <button id="v-fp" class="btn-fp" type="button" aria-pressed="false" title="第一人称：WASD 移动 / Shift 奔跑 / 空格跳跃；其他成员能看到你的人物">第一人称</button>
         </div>
 
         <!-- 浏览态操作组 -->
         <div class="bar-group g-browse">
           <span class="sep" aria-hidden="true"></span>
-          <button id="btn-view-opt" type="button" aria-expanded="false">显示 ▾</button>
-          <button id="btn-enter-edit" class="btn-edit-go" type="button">✎ 编辑布局</button>
+          <button id="btn-view-opt" type="button" aria-expanded="false" title="显示选项">显示<i class="caret">▾</i></button>
+          <button id="btn-enter-edit" class="btn-edit-go" type="button">✎ 编辑</button>
         </div>
 
         <!-- 编辑态操作组（进入编辑后渐进展开） -->
         <div class="bar-group g-edit">
           <span class="sep" aria-hidden="true"></span>
-          <button id="t-board" class="btn-accent" type="button" aria-pressed="false" title="在任意面上放置画板（支持图片/视频/GIF/PDF/文字）">＋ 画板</button>
-          <button id="t-model" type="button" title="导入外部 3D 模型（支持 GLB / GLTF / OBJ / STL / FBX）">＋ 模型</button>
-          <button id="t-undo" type="button" disabled title="撤回（⌘/Ctrl+Z）">撤回</button>
-          <button id="t-redo" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）">重做</button>
+          <button id="btn-add" class="btn-accent" type="button" aria-expanded="false" title="添加画板或 3D 模型">＋ 添加</button>
+          <button id="t-undo" class="btn-icon" type="button" disabled title="撤回（⌘/Ctrl+Z）" aria-label="撤回"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7"/></svg></button>
+          <button id="t-redo" class="btn-icon" type="button" disabled title="重做（⌘/Ctrl+Shift+Z）" aria-label="重做"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9"/></svg></button>
           <button id="btn-tray" type="button" aria-pressed="false">收纳箱 <span id="tray-n" class="badge" hidden>0</span></button>
-          <button id="btn-edit-more" type="button" aria-expanded="false" title="吸附开关与导入导出">更多 ▾</button>
+          <button id="btn-edit-more" class="btn-icon" type="button" aria-expanded="false" title="更多：吸附、标签、导入导出" aria-label="更多">⋯</button>
           <button id="btn-exit-edit" class="btn-done" type="button">完成</button>
         </div>
       </div>
@@ -673,7 +704,25 @@ const viewPop = document.getElementById('view-pop');
 const editPop = document.getElementById('edit-pop');
 const btnViewOpt = document.getElementById('btn-view-opt');
 const btnEditMore = document.getElementById('btn-edit-more');
+const camPop = document.getElementById('cam-pop');
+const addPop = document.getElementById('add-pop');
+const btnCam = document.getElementById('btn-cam');
+const btnAdd = document.getElementById('btn-add');
+// 弹出层对齐到触发按钮正上方
+function openMenu(pop, btn) {
+  const open = pop.hidden;
+  closePopovers(pop);
+  pop.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const wrap = pop.parentElement.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    pop.style.right = 'auto';
+    pop.style.left = Math.max(0, Math.min(wrap.width - pop.offsetWidth, b.left - wrap.left)) + 'px';
+  }
+}
 function closePopovers(except = null) {
+  if (except !== camPop) { camPop.hidden = true; btnCam.setAttribute('aria-expanded', 'false'); }
+  if (except !== addPop) { addPop.hidden = true; btnAdd.setAttribute('aria-expanded', 'false'); }
   if (except !== infoPop) { infoPop.hidden = true; brandPill.setAttribute('aria-expanded', 'false'); }
   if (except !== presencePop) { presencePop.hidden = true; presencePill.setAttribute('aria-expanded', 'false'); }
   if (except !== viewPop) { viewPop.hidden = true; btnViewOpt.setAttribute('aria-expanded', 'false'); }
@@ -708,17 +757,24 @@ btnEditMore.onclick = e => {
   editPop.hidden = !open;
   btnEditMore.setAttribute('aria-expanded', String(open));
 };
+btnCam.onclick = e => { e.stopPropagation(); openMenu(camPop, btnCam); };
+btnAdd.onclick = e => { e.stopPropagation(); openMenu(addPop, btnAdd); };
+camPop.addEventListener('click', () => setTimeout(() => closePopovers(), 0));
+addPop.addEventListener('click', () => setTimeout(() => closePopovers(), 0));
 addEventListener('pointerdown', e => {
-  if (!e.target.closest('.brand-wrap, .presence-wrap, .menu-pop, #btn-view-opt, #btn-edit-more')) closePopovers();
+  if (!e.target.closest('.brand-wrap, .presence-wrap, .menu-pop, #btn-view-opt, #btn-edit-more, #btn-cam, #btn-add')) closePopovers();
 });
 
 function setUiMode(next, keepSelection = false) {
   if (uiMode === next) return;
   uiMode = next;
   document.body.dataset.ui = next;
+  const fpEditBtn = document.getElementById('btn-fp-edit');
+  if (fpEditBtn) fpEditBtn.textContent = next === 'edit' ? '完成摆放' : '✎ 摆放';
   closePopovers();
   if (next === 'edit' && mode === 'tower') goView('axo');
   if (next === 'browse') {
+    if (fpCarry) fpDrop();
     if (boardTool) setBoardTool(false);
     setTrayOpen(false);
     if (!keepSelection) select(null);
@@ -734,6 +790,7 @@ function setUiMode(next, keepSelection = false) {
     }
   }
   collab.syncPresence();
+  if (typeof fpClearAim === 'function') fpClearAim();
   updateHandles();
   updateHelp();
   redraw();
@@ -969,6 +1026,8 @@ function goView(name, instant = false) {
   setMode(name === 'tower' ? 'tower' : 'office');
   const v = VIEWS[name]();
   document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'v-' + name)));
+  const camName = document.getElementById('cam-name');
+  if (camName) camName.textContent = { axo: '轴测', top: '俯视', eye: '入口人视', tower: '整栋大楼' }[name] || '视角';
   if (instant || reduceMotion) {
     camera.position.copy(v.pos); controls.target.copy(v.target); controls.update(); tween = null; return;
   }
@@ -1298,6 +1357,7 @@ const items = new Map();
 let pickRoots = [];
 let layout = loadLayout();
 let selected = null, hovered = null, drag = null, placing = null, down = null;
+let fpCarry = null;   // 第一人称编辑：正在搬运的家具 { it, dist, before, otherOBBs, lastValid, blocked }
 const cv = renderer.domElement;
 const trayEl = document.getElementById('tray');
 const trayList = document.getElementById('tray-list');
@@ -2149,6 +2209,7 @@ function setBoardTool(on) {
   boardTool = on ? { down: null } : null;
   ghost.visible = false;
   boardBtn.setAttribute('aria-pressed', String(on));
+  document.getElementById('btn-add')?.setAttribute('aria-pressed', String(on));
   cv.style.cursor = on ? 'crosshair' : '';
   updateHelp(); redraw();
 }
@@ -2435,7 +2496,7 @@ function updateHelp() {
     : placing ? '拖入室内空位松开摆放 · 橙线表示对齐 · R 旋转'
     : drag ? '拖动摆放（自带碰撞体积自动沿墙滑动） · R 旋转 · 拖向右侧可收纳'
     : selected ? (touchOnly ? '按住拖动摆放 · 气泡内可旋转、收纳或展开详情' : '按住拖动摆放 · R 旋转 · Delete 收纳 · ⌘/Ctrl+Z 撤回')
-    : '点选工位或家具可移动，点「＋ 画板」或「＋ 模型」，也可直接拖入媒体或 3D 模型';
+    : '点选家具即可移动 · 「＋ 添加」放画板或 3D 模型 · 也可直接把文件拖进画面';
 }
 
 // ---------- 本地存储 ----------
@@ -3923,12 +3984,136 @@ function makeCursor3D(peer) {
   return { group: g, tag, tagEl, dotMat };
 }
 
+// ---------- 第一人称人物：其他成员进入第一人称时，在场景中显示其专属色人物（行走/奔跑/跳跃动作 + 朝向 + 昵称） ----------
+const AV_GEO = {
+  torso: new THREE.CapsuleGeometry(0.17, 0.36, 6, 14),
+  head: new THREE.SphereGeometry(0.125, 22, 16),
+  visor: new THREE.BoxGeometry(0.17, 0.05, 0.06),
+  leg: new THREE.CapsuleGeometry(0.068, 0.66, 4, 10),
+  arm: new THREE.CapsuleGeometry(0.055, 0.5, 4, 10),
+  blob: new THREE.CircleGeometry(0.34, 28),
+};
+const AV_SKIN = new THREE.MeshStandardMaterial({ color: 0xf1ede6, roughness: 0.55 });
+const AV_VISOR = new THREE.MeshBasicMaterial({ color: 0x1c2530 });
+const AV_BLOB = new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.16, depthWrite: false });
+const _avV = new THREE.Vector3();
+function makeAvatar(peer) {
+  const col = new THREE.Color(peer.color);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.04 });
+  const limbMat = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.6), roughness: 0.6 });
+  const g = new THREE.Group();
+  g.name = 'Avatar_' + peer.id;
+  const body = new THREE.Group();           // 上半身（随步伐起伏、奔跑前倾）
+  g.add(body);
+  const torso = new THREE.Mesh(AV_GEO.torso, bodyMat);
+  torso.position.y = 1.12; torso.scale.z = 0.74;
+  const head = new THREE.Group();
+  head.position.y = 1.6;
+  const skull = new THREE.Mesh(AV_GEO.head, AV_SKIN);
+  const visor = new THREE.Mesh(AV_GEO.visor, AV_VISOR);
+  visor.position.set(0, 0.015, -0.1);
+  head.add(skull, visor);
+  body.add(torso, head);
+  const arms = [-1, 1].map(sd => {
+    const pv = new THREE.Group();
+    pv.position.set(0.235 * sd, 1.39, 0);
+    const m = new THREE.Mesh(AV_GEO.arm, limbMat);
+    m.position.y = -0.29;
+    pv.add(m); body.add(pv);
+    return pv;
+  });
+  const legs = [-1, 1].map(sd => {
+    const pv = new THREE.Group();
+    pv.position.set(0.09 * sd, 0.8, 0);
+    const m = new THREE.Mesh(AV_GEO.leg, limbMat);
+    m.position.y = -0.39;
+    pv.add(m); g.add(pv);
+    return pv;
+  });
+  const blob = new THREE.Mesh(AV_GEO.blob, AV_BLOB);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.renderOrder = 2;
+  g.add(blob);
+  g.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
+  const tagEl = document.createElement('div');
+  tagEl.className = 'remote-avatar-tag';
+  tagEl.dataset.peer = peer.id;
+  tagEl.style.background = peer.color;
+  tagEl.textContent = peer.name;
+  const tag = new CSS2DObject(tagEl);
+  tag.position.y = 1.98;
+  g.add(tag);
+  g.visible = false; tag.visible = false;
+  scene.add(g);
+  return { group: g, body, head, arms, legs, tag, tagEl, bodyMat, limbMat, yaw: 0, spd: 0, phase: 0, last: 0, color: peer.color };
+}
+function disposeAvatar(p) {
+  const A = p.avatar;
+  if (!A) return;
+  A.tag.removeFromParent(); A.tagEl.remove();
+  A.group.removeFromParent();
+  A.bodyMat.dispose(); A.limbMat.dispose();
+  p.avatar = null;
+}
+function updateAvatar(p, now) {
+  const s = p.av;
+  const want = !!(p.avOn && s && mode === 'office' && now - s.at < 20000);
+  const A = p.avatar;
+  if (!want) {
+    if (A && A.group.visible) { A.group.visible = false; A.tag.visible = false; return true; }
+    return false;
+  }
+  if (!A) p.avatar = makeAvatar(p);
+  const av = p.avatar;
+  if (av.color !== p.color) {
+    av.color = p.color;
+    av.bodyMat.color.set(p.color);
+    av.limbMat.color.set(p.color).multiplyScalar(0.6);
+    av.tagEl.style.background = p.color;
+  }
+  if (av.tagEl.textContent !== p.name) av.tagEl.textContent = p.name;
+  const dt = av.last ? Math.min(0.05, (now - av.last) / 1000) : 0.016;
+  av.last = now;
+  if (!av.group.visible) {
+    av.group.visible = true; av.tag.visible = true;
+    av.group.position.set(s.x, s.y, s.z);
+    av.yaw = s.yaw;
+  }
+  const k = 1 - Math.exp(-12 * dt);
+  _avV.set(s.x, s.y, s.z);
+  const gap = av.group.position.distanceTo(_avV);
+  if (gap > 4) av.group.position.copy(_avV); else av.group.position.lerp(_avV, k);
+  let dy = s.yaw - av.yaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  av.yaw += dy * k;
+  av.group.rotation.y = av.yaw;
+  av.spd += ((s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
+  const walk = Math.min(1, av.spd / 2.4);
+  av.phase += dt * (3.2 + av.spd * 1.9);
+  const sw = Math.sin(av.phase) * (0.35 + 0.35 * Math.min(1, av.spd / 5)) * walk;
+  if (s.air) {
+    av.legs[0].rotation.x = 0.55; av.legs[1].rotation.x = -0.25;
+    av.arms[0].rotation.x = -0.9; av.arms[1].rotation.x = -0.9;
+    av.arms[0].rotation.z = -0.35; av.arms[1].rotation.z = 0.35;
+  } else {
+    av.legs[0].rotation.x = sw; av.legs[1].rotation.x = -sw;
+    av.arms[0].rotation.x = -sw * 0.9; av.arms[1].rotation.x = sw * 0.9;
+    av.arms[0].rotation.z = -0.06; av.arms[1].rotation.z = 0.06;
+  }
+  av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.035 * walk;
+  av.body.rotation.x = -Math.min(0.16, av.spd * 0.028);
+  av.head.rotation.x = THREE.MathUtils.clamp((s.pitch || 0) * 0.7, -0.6, 0.6);
+  return gap > 0.002 || Math.abs(dy) > 0.001 || av.spd > 0.03 || walk > 0.01;
+}
+
 function sweepOrphanPeerTags() {
   for (const el of [...labels.domElement.querySelectorAll('.remote-cursor-tag')]) {
     if (!remotePeers.has(el.dataset.peer)) el.remove();
   }
   for (const el of [...labels.domElement.querySelectorAll('.remote-lock-tag')]) {
     if (!remoteLocks.has(el.dataset.peer)) el.remove();
+  }
+  for (const el of [...labels.domElement.querySelectorAll('.remote-avatar-tag')]) {
+    if (!remotePeers.get(el.dataset.peer)?.avatar) el.remove();
   }
 }
 
@@ -3975,6 +4160,7 @@ function removePeer(peerId) {
       p.cursorObj.tagEl.remove();
       p.cursorObj.group.removeFromParent();
     }
+    disposeAvatar(p);
     remotePeers.delete(peerId);
   }
   clearPeerLock(peerId);
@@ -4237,6 +4423,21 @@ const collab = (() => {
     };
   };
 
+  let lastAvSent = 0, lastAvKey = '';
+  function sendAvatar(st) {
+    if (!channel && !bc) return;
+    const now = performance.now();
+    if (now - lastAvSent < 85) return;
+    const key = `${st.x},${st.y},${st.z},${st.yaw},${st.pitch},${st.spd > 0.05 ? 1 : 0},${st.air}`;
+    if (key === lastAvKey && now - lastAvSent < 1500) return;
+    lastAvSent = now; lastAvKey = key;
+    sendMsg({ type: 'av', ...st });
+  }
+  function avatarOff() {
+    lastAvKey = '';
+    sendMsg({ type: 'av_off' });
+  }
+
   function sendMsg(payload) {
     const msg = { ...payload, peerId: myPeerId, name: myDisplayName(), color: myColor };
     if (channel) {
@@ -4277,6 +4478,18 @@ const collab = (() => {
     }
     if (msg.type === 'cam') {
       if (peer) peer.cam = msg.cam;
+      return;
+    }
+    if (msg.type === 'av') {
+      if (!peer) return;
+      peer.avOn = true;
+      peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, at: performance.now() };
+      redraw();
+      return;
+    }
+    if (msg.type === 'av_off') {
+      if (peer) peer.avOn = false;
+      redraw();
       return;
     }
     if (msg.type === 'lock') {
@@ -4436,7 +4649,11 @@ const collab = (() => {
           activeIds.add(key);
           const m = list[0];
           const p = ensurePeer({ id: key, ...m });
-          if (p) setRemoteLock(key, p.name, p.color, m.sel || null, !!m.selEdit, !!m.dragging);
+          if (p) {
+            p.avOn = !!m.fp;
+            if (m.fp && m.avs && (!p.av || performance.now() - p.av.at > 3000)) p.av = { ...m.avs, spd: 0, air: false, at: performance.now() };
+            setRemoteLock(key, p.name, p.color, m.sel || null, !!m.selEdit, !!m.dragging);
+          }
         }
         for (const id of [...remotePeers.keys()]) {
           if (!activeIds.has(id)) removePeer(id);
@@ -4505,7 +4722,7 @@ const collab = (() => {
     const meta = {
       name: myDisplayName(), color: myColor, editing: uiMode === 'edit',
       joinedAt: myJoinedAt, sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
-      cam: camSnapshot(),
+      cam: camSnapshot(), ...fpPresence(),
     };
     if (channel) await channel.track(meta).catch(() => {});
     else if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, ...meta, needReply: false });
@@ -4694,7 +4911,8 @@ const collab = (() => {
   function tickPeers(now) {
     let needRedraw = false;
     for (const p of remotePeers.values()) {
-      const active = mode === 'office' && p.hasCursor && (now - p.lastCursorAt < 6500);
+      if (updateAvatar(p, now)) needRedraw = true;
+      const active = mode === 'office' && p.hasCursor && (now - p.lastCursorAt < 6500) && !p.avOn;
       if (p.cursorObj.group.visible !== active) {
         p.cursorObj.group.visible = active;
         p.cursorObj.tag.visible = active;
@@ -4744,7 +4962,7 @@ const collab = (() => {
     setLock, broadcastDrag, broadcastBoardDrag,
     commitItemPos, commitItemInfoDebounced, commitBoard, commitBoardDebounced,
     deleteBoard: deleteBoardRemote, commitModel, commitModelDebounced, deleteModel: deleteModelRemote,
-    replaceAll, resetPositions, uploadMedia, tickPeers,
+    replaceAll, resetPositions, uploadMedia, tickPeers, sendAvatar, avatarOff,
   };
 })();
 
@@ -4752,6 +4970,10 @@ controls.addEventListener('change', () => collab.broadcastCameraThrottled());
 
 // ================= 第一人称漫游（行走 / Shift 奔跑 / Space 跳跃 / 完整防穿模碰撞 / 可跳上桌椅） =================
 const FP_R = 0.23, FP_EYE = 1.62, FP_H = 1.76, FP_CEIL = 2.95;
+function fpPresence() {
+  if (!fp.active) return { fp: false };
+  return { fp: true, avs: { x: +fp.x.toFixed(3), y: +fp.y.toFixed(3), z: +fp.z.toFixed(3), yaw: +fp.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2) } };
+}
 const FP_WALK = 2.8, FP_RUN = 5.4, FP_JUMP = 5.3, FP_GRAV = -14.8;
 const fp = {
   active: false,
@@ -4770,7 +4992,7 @@ const fpLookTip = document.getElementById('fp-look-tip');
 function fpMovableOBBs() {
   const out = [];
   for (const o of items.values()) {
-    if (o.stored) continue;
+    if (o.stored || o === fpCarry?.it) continue;
     out.push(itemOBBAt(o, o.obj.position.x, o.obj.position.z, yaw(o.obj.quaternion)));
   }
   return out;
@@ -4800,7 +5022,8 @@ function resolveFPHorizontal(movOBBs) {
 
 function enterFP() {
   if (fp.active) return;
-  if (uiMode === 'edit') setUiMode('browse', false);
+  if (boardTool) setBoardTool(false);
+  if (trayOpen) setTrayOpen(false);
   select(null);
   closePopovers();
   setMode('office');
@@ -4833,12 +5056,17 @@ function enterFP() {
   document.body.classList.add('fp-mode');
   document.querySelectorAll('[id^="v-"]').forEach(b => b.setAttribute('aria-pressed', String(b.id === 'v-fp')));
   try { cv.requestPointerLock?.(); } catch { /* ignore */ }
+  collab.syncPresence();
   redraw();
 }
 
 function exitFP(targetView = 'axo') {
   if (!fp.active) return;
+  if (fpCarry) fpDrop();
+  fpClearAim();
   fp.active = false;
+  collab.avatarOff();
+  collab.syncPresence();
   fp.keys.clear();
   fp.dragLook = null;
   if (document.pointerLockElement === cv) {
@@ -4855,7 +5083,9 @@ function exitFP(targetView = 'axo') {
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === cv && fp.active;
   document.body.classList.toggle('fp-locked', locked);
-  if (fpLookTip) fpLookTip.textContent = locked ? '鼠标环顾 · Esc 解锁鼠标' : '点击画面锁定视角（或拖动环顾）';
+  if (fpLookTip) fpLookTip.textContent = locked ? '' : '点击画面锁定视角';
+  if (!locked && fpCarry) fpDrop();
+  if (!locked) fpClearAim();
 });
 
 document.addEventListener('mousemove', e => {
@@ -4866,7 +5096,11 @@ document.addEventListener('mousemove', e => {
 });
 
 cv.addEventListener('pointerdown', e => {
-  if (!fp.active || e.button !== 0 || document.pointerLockElement === cv) return;
+  if (!fp.active || e.button !== 0) return;
+  if (document.pointerLockElement === cv) {
+    if (uiMode === 'edit') fpEditClick();
+    return;
+  }
   fp.dragLook = { x: e.clientX, y: e.clientY, moved: false };
   cv.setPointerCapture(e.pointerId);
 });
@@ -4903,6 +5137,114 @@ addEventListener('keyup', e => {
   if (fp.keys.has(e.code)) fp.keys.delete(e.code);
 });
 addEventListener('blur', () => { fp.keys.clear(); fp.dragLook = null; });
+
+// ---------- 第一人称编辑：准星对准家具点击拿起、走动搬运、再点击放下 ----------
+let fpAimAt = 0;
+function fpCenterEvent() {
+  const r = cv.getBoundingClientRect();
+  return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+}
+function fpClearAim() {
+  document.body.classList.remove('fp-aim', 'fp-carry');
+  if (hovered && hovered !== selected) {
+    const rs = selectedByOther(hovered);
+    if (rs) tintPeer(hovered.obj, rs.color); else tint(hovered.obj, 0);
+    hovered = null;
+    redraw();
+  }
+}
+function fpEditClick() {
+  if (fpCarry) { fpDrop(); return; }
+  const it = pick(fpCenterEvent());
+  if (!it) return;
+  if (it.kind === 'board') { showToast('画板请退出第一人称后在轴测视角里调整', true, 2600); return; }
+  if (pick.lastPoint && pick.lastPoint.distanceTo(camera.position) > 7) { showToast('离得太远，走近一点再拿', true, 1800); return; }
+  if (lockedByOther(it)) { showToast(`${lockedByOther(it).name} 正在编辑此项`, true); return; }
+  fpClearAim();
+  select(it);
+  if (selected !== it) return;
+  const d = Math.hypot(it.obj.position.x - fp.x, it.obj.position.z - fp.z);
+  fpCarry = {
+    it, dist: THREE.MathUtils.clamp(d, 1.3, 4), before: snap(),
+    otherOBBs: otherItemOBBs(it),
+    lastValid: { x: it.obj.position.x, z: it.obj.position.z, r: yaw(it.obj.quaternion) },
+    blocked: false, moved: false,
+  };
+  collab.setLock(it.name, true);
+  document.body.classList.add('fp-carry');
+  redraw();
+}
+function fpDrop() {
+  const c = fpCarry;
+  if (!c) return;
+  fpCarry = null;
+  document.body.classList.remove('fp-carry');
+  const it = c.it;
+  if (!it.stored) {
+    if (c.blocked) {
+      it.obj.position.x = c.lastValid.x; it.obj.position.z = c.lastValid.z;
+      it.obj.updateMatrixWorld(true);
+    }
+    tint(it.obj, 0);
+    if (c.moved) saveItem(it);
+    if (c.moved && c.before !== snap()) pushHistory(c.before);
+  }
+  if (selected === it) select(null);
+  collab.setLock(null, false);
+  shadowsDirty(); redraw();
+}
+function fpTickEdit(now) {
+  if (fpCarry) {
+    const c = fpCarry, it = c.it;
+    if (it.stored || selected !== it || uiMode !== 'edit') { fpCarry = null; document.body.classList.remove('fp-carry'); if (!it.stored) tint(it.obj, 0); collab.setLock(null, false); return; }
+    const tx = fp.x - Math.sin(fp.yaw) * c.dist, tz = fp.z - Math.cos(fp.yaw) * c.dist;
+    const r = yaw(it.obj.quaternion);
+    if (Math.hypot(tx - it.obj.position.x, tz - it.obj.position.z) < 0.004) return;
+    const col = resolveMoveWithSlide(it, tx, tz, r, c.otherOBBs, c.lastValid);
+    const wasBlocked = c.blocked;
+    if (col.ok) {
+      it.obj.position.x = col.x; it.obj.position.z = col.z;
+      c.lastValid = { x: col.x, z: col.z, r };
+      c.blocked = Math.hypot(col.x - tx, col.z - tz) > 0.6;
+    } else {
+      c.blocked = true;
+    }
+    if (c.blocked !== wasBlocked || !c.moved) tint(it.obj, c.blocked ? 3 : 2);
+    c.moved = true;
+    it.obj.updateMatrixWorld(true);
+    collab.broadcastDrag(it);
+    shadowsDirty();
+    return;
+  }
+  if (uiMode !== 'edit' || document.pointerLockElement !== cv || now - fpAimAt < 70) return;
+  fpAimAt = now;
+  const it = pick(fpCenterEvent());
+  const ok = it && it.kind !== 'board' && pick.lastPoint && pick.lastPoint.distanceTo(camera.position) <= 7;
+  const target = ok ? it : null;
+  document.body.classList.toggle('fp-aim', !!target);
+  if (target !== hovered) {
+    if (hovered && hovered !== selected) {
+      const rs = selectedByOther(hovered);
+      if (rs) tintPeer(hovered.obj, rs.color); else tint(hovered.obj, 0);
+    }
+    hovered = target;
+    if (target && target !== selected && !selectedByOther(target)) tint(target.obj, 1);
+    redraw();
+  }
+}
+cv.addEventListener('wheel', e => {
+  if (!fp.active || !fpCarry) return;
+  e.preventDefault();
+  fpCarry.dist = THREE.MathUtils.clamp(fpCarry.dist + e.deltaY * 0.0025, 0.9, 5);
+  redraw();
+}, { passive: false });
+
+document.getElementById('btn-fp-edit').onclick = async () => {
+  if (uiMode === 'edit') { setUiMode('browse', false); return; }
+  if (document.pointerLockElement === cv) { try { document.exitPointerLock?.(); } catch { /* ignore */ } }
+  const ok = await requestEnterEdit(false);
+  if (ok && fp.active) showToast('准星对准家具点击拿起，走到目标处再点击放下', false, 3200);
+};
 
 function tickFP(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - fp.lastNow) / 1000));
@@ -4994,6 +5336,12 @@ function tickFP(now) {
   if (Math.hypot(fp.x - prevX, fp.y - prevY, fp.z - prevZ) > 0.002 || fp.dragLook || document.pointerLockElement === cv) {
     collab.broadcastCameraThrottled();
   }
+  fpTickEdit(now);
+  collab.sendAvatar({
+    x: +fp.x.toFixed(3), y: +fp.y.toFixed(3), z: +fp.z.toFixed(3),
+    yaw: +fp.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2),
+    spd: +(fp.onGround ? speed : 0).toFixed(2), air: !fp.onGround,
+  });
   return true;
 }
 
