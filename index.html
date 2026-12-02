@@ -4312,20 +4312,23 @@ function updateAvatar(p, now) {
     av.yaw = s.yaw;
     av.sitK = s.sit ? 1 : 0;
   }
-  const k = 1 - Math.exp(-12 * dt);
-  _avV.set(s.x, s.y + (s.sit ? (s.st || SEAT_TOP) - AV_SIT_HIP : 0), s.z);
+  const q = (p.avBuf && bufSample(p.avBuf, netRT(p))) || s;   // 网络平滑后的姿态
+  const k = 1 - Math.exp(-28 * dt);
+  _avV.set(q.x, av.group.position.y, q.z);                 // 高度在下面按坐姿单独设置
   const gap = av.group.position.distanceTo(_avV);
   if (gap > 4) av.group.position.copy(_avV); else av.group.position.lerp(_avV, k);
-  av.blob.position.y = 0.006 - (av.group.position.y - s.y);   // 影子始终贴地
-  let dy = s.yaw - av.yaw;
+  let dy = q.yaw - av.yaw;
   dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   av.yaw += dy * k;
   av.group.rotation.y = av.yaw;
-  av.spd += ((s.sit ? 0 : s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
+  av.spd += ((s.sit ? 0 : q.spd || 0) - av.spd) * Math.min(1, 8 * dt);
   const sitGoal = s.sit ? 1 : 0, sitPrev = av.sitK;
   av.sitK += (sitGoal - av.sitK) * Math.min(1, 10 * dt);
   if (Math.abs(sitGoal - av.sitK) < 0.002) av.sitK = sitGoal;
-  const sitK = av.sitK, air = s.air && !s.sit ? 1 : 0;
+  const sitK = av.sitK, air = q.air && !s.sit ? 1 : 0;
+  const sitDrop = sitK * ((s.st || SEAT_TOP) - AV_SIT_HIP);
+  av.group.position.y = q.y + sitDrop;                      // 坐下时随动作平滑下沉到座面
+  av.blob.position.y = 0.006 - sitDrop;                     // 影子始终贴地
   const walk = Math.min(1, av.spd / 2.4) * (1 - sitK) * (1 - air);
   const run = Math.min(1, Math.max(0, (av.spd - 3) / 2.4));
   av.phase += dt * (3.2 + av.spd * 1.9);
@@ -4347,7 +4350,7 @@ function updateAvatar(p, now) {
   });
   av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.03 * walk;
   av.body.rotation.x = -Math.min(0.16, av.spd * 0.028) * (1 - sitK);
-  av.head.rotation.x = THREE.MathUtils.clamp((s.pitch || 0) * 0.7, -0.6, 0.6);
+  av.head.rotation.x = THREE.MathUtils.clamp((q.pitch || 0) * 0.7, -0.6, 0.6);
   return gap > 0.002 || Math.abs(dy) > 0.001 || av.spd > 0.03 || walk > 0.01 || sitK !== sitPrev;
 }
 
@@ -4362,6 +4365,63 @@ function sweepOrphanPeerTags() {
     if (!remotePeers.get(el.dataset.peer)?.avatar) el.remove();
   }
 }
+
+// ================= 网络平滑：按发送端时间戳缓冲快照，固定延迟一小段回放并在两帧之间插值（抗网络抖动），缓冲不足时短暂外推 =================
+// 缓冲里存发送端原始时间戳（单调递增）；回放时用「本机时间 − 时钟差 − 回放延迟」换算到发送端时间轴
+function netClock(p, t) {          // 记录一个到达包，更新时钟差（近 4 秒内最小的「到达 − 发送」）与包间隔 / 抖动
+  const now = performance.now();
+  const n = p.net || (p.net = { offs: [], off: 0, gap: 90, jit: 20, lastArr: 0 });
+  if (typeof t !== 'number') return now - n.off;
+  n.offs.push([now, now - t]);
+  while (n.offs.length > 2 && now - n.offs[0][0] > 4000) n.offs.shift();
+  let off = Infinity;
+  for (const o of n.offs) if (o[1] < off) off = o[1];
+  n.off = off;
+  if (n.lastArr) {
+    const g = now - n.lastArr;
+    if (g < 1200) { const e = g - n.gap; n.gap += e * 0.12; n.jit += (Math.abs(e) - n.jit) * 0.12; }
+  }
+  n.lastArr = now;
+  return t;
+}
+function netNow(p) { return performance.now() - (p?.net?.off || 0); }   // 本机此刻对应的发送端时间
+function netRT(p) { return netNow(p) - netDelay(p); }                   // 回放时刻（发送端时间轴）
+function netDelay(p) {             // 回放延迟 ≈ 1.2 个包间隔 + 2 倍抖动：直连 30Hz 时约 60ms，云端低频时自动加大
+  const n = p?.net;
+  return n ? THREE.MathUtils.clamp(n.gap * 1.2 + n.jit * 2 + 15, 45, 700) : 100;
+}
+function bufPush(buf, t, v) {
+  if (buf.length && t <= buf[buf.length - 1].t) return;   // 乱序 / 重复包丢弃
+  buf.push({ t, v });
+  if (buf.length > 48) buf.splice(0, buf.length - 48);
+}
+function netLerp(a, b, f) {
+  const o = {};
+  for (const k in b) {
+    const x = a[k], y = b[k];
+    if (typeof y === 'number' && typeof x === 'number') {
+      if (k === 'yaw' || k === 'r') { let d = y - x; d = Math.atan2(Math.sin(d), Math.cos(d)); o[k] = x + d * f; }
+      else o[k] = x + (y - x) * f;
+    } else if (Array.isArray(y) && Array.isArray(x) && x.length === y.length) {
+      o[k] = y.map((v, i) => x[i] + (v - x[i]) * f);
+    } else o[k] = f < 1 ? x : y;
+  }
+  return o;
+}
+function bufSample(buf, rt) {
+  if (!buf.length) return null;
+  while (buf.length > 2 && buf[1].t <= rt) buf.shift();
+  if (buf.length === 1 || rt <= buf[0].t) return buf[0].v;
+  const a = buf[0], b = buf[1], span = b.t - a.t;
+  let f = (rt - a.t) / span;
+  if (f > 1) {                     // 新包没到：连续运动中短暂外推（≤ 90ms），之后逐渐收回到最后一个真实位置
+    const over = rt - b.t, ex = span < 350 ? (over < 90 ? over : Math.max(0, 180 - over)) : 0;
+    f = 1 + ex / span;
+  }
+  return netLerp(a.v, b.v, f);
+}
+const dragNet = new Map();   // 他人正在拖动的家具：itemId → { peerId, buf }
+const boardNet = new Map();  // 他人正在拖动的画板：boardId → { peerId, buf }
 
 function ensurePeer(data) {
   if (!data || !data.id || data.id === myPeerId) return null;
@@ -4411,6 +4471,7 @@ function removePeer(peerId) {
     disposeAvatar(p);
     remotePeers.delete(peerId);
   }
+  collab.rtcDrop(peerId);
   clearPeerLock(peerId);
   sweepOrphanPeerTags();
   renderPresenceUI();
@@ -4539,7 +4600,7 @@ function renderPresenceUI() {
     btn.className = 'peer-row' + (u.self ? ' self' : '');
     btn.innerHTML = `
       <span class="av" style="background:${u.color};margin:0">${esc(u.name.slice(0, 1))}</span>
-      <span class="peer-meta"><b>${esc(u.name)}${u.self ? '（我）' : ''}</b><small>${u.editing ? '正在编辑布局' : '浏览中'}</small></span>
+      <span class="peer-meta"><b>${esc(u.name)}${u.self ? '（我）' : ''}</b><small>${u.editing ? '正在编辑布局' : '浏览中'}${!u.self && collab.rtcOpen(u.id) ? ' · 直连' : ''}</small></span>
       ${u.self ? '' : '<span class="peer-fly">看TA视角 →</span>'}`;
     if (!u.self) btn.onclick = () => flyToPeer(remotePeers.get(u.id));
     list.append(btn);
@@ -4694,15 +4755,119 @@ const collab = (() => {
     };
   };
 
+  // ---- 高频通道：光标 / 人物 / 拖动 / 视角只保留每类最新一帧，由 30Hz 泵合并成一个包发出 ----
+  // 直连（WebRTC，同一局域网基本都能连上）不经服务器、不占配额，30Hz 实时；连不上的成员走 Supabase，
+  // 并按在线人数自动限频：免费版整项目每秒 100 条（发出 + 每个接收者都计数），超了会被服务器断线重连 = 卡顿
+  const fastQ = new Map(), dcDirty = new Set(), bcDirty = new Set();
+  let lastBcFlush = 0;
+  function sendFast(key, payload) {
+    if (!remotePeers.size) return;             // 房间里只有自己：什么都不发
+    fastQ.set(key, payload); dcDirty.add(key); bcDirty.add(key);
+  }
+  function dropFast(key) { fastQ.delete(key); dcDirty.delete(key); bcDirty.delete(key); }
+  const bcInterval = () => { const n = remotePeers.size + 1; return Math.max(60, n * n / 70 * 1000); };
+  function pump() {
+    if (!fastQ.size || !remotePeers.size) { dcDirty.clear(); bcDirty.clear(); return; }
+    const now = performance.now();
+    const pack = keys => ({ type: 'bundle', peerId: myPeerId, name: myDisplayName(), color: myColor, skin: mySkin(), t: Math.round(now), m: [...keys].map(k => fastQ.get(k)).filter(Boolean) });
+    if (bc) {
+      if (dcDirty.size) bc.postMessage(pack(dcDirty));
+      dcDirty.clear(); bcDirty.clear();
+      return;
+    }
+    if (!channel) return;
+    if (dcDirty.size && rtcOpenCount()) rtcSendAll(JSON.stringify(pack(dcDirty)));
+    dcDirty.clear();
+    let needBc = false;
+    for (const id of remotePeers.keys()) if (!rtcOpen(id)) { needBc = true; break; }
+    if (!needBc) { bcDirty.clear(); return; }
+    if (bcDirty.size && now - lastBcFlush >= bcInterval()) {
+      lastBcFlush = now;
+      channel.send({ type: 'broadcast', event: 'msg', payload: pack(bcDirty) }).catch(() => {});
+      bcDirty.clear();
+    }
+  }
+  setInterval(pump, 33);
+
+  // ---- WebRTC 点对点直连（信令走 Supabase 广播；只由 ID 较小的一方发起，避免双方同时发起） ----
+  const RTC_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }, { urls: 'stun:stun.miwifi.com:3478' }];
+  const rtcPeers = new Map();
+  function rtcOpen(id) { return rtcPeers.get(id)?.open === true; }
+  function rtcOpenCount() { let n = 0; for (const r of rtcPeers.values()) if (r.open) n++; return n; }
+  function rtcSendAll(str) { for (const r of rtcPeers.values()) if (r.open) { try { r.dc.send(str); } catch { /* ignore */ } } }
+  function rtcDrop(id) {
+    const r = rtcPeers.get(id);
+    if (!r) return;
+    rtcPeers.delete(id);
+    try { r.dc.close(); r.pc.close(); } catch { /* ignore */ }
+  }
+  function rtcMake(id, tries = 0) {
+    rtcDrop(id);
+    const pc = new RTCPeerConnection({ iceServers: RTC_ICE });
+    const dc = pc.createDataChannel('fast', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+    const r = { pc, dc, open: false, pending: false, tries, nextAt: 0 };
+    dc.onopen = () => { r.open = true; renderPresenceUI(); };
+    dc.onclose = () => { if (r.open) { r.open = false; renderPresenceUI(); } };
+    dc.onmessage = e => { try { handleMsg(JSON.parse(e.data), 'dc'); } catch { /* ignore */ } };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (r.open) { r.open = false; renderPresenceUI(); }
+        r.nextAt = performance.now() + Math.min(120000, 6000 * 2 ** r.tries);
+      }
+    };
+    rtcPeers.set(id, r);
+    return r;
+  }
+  function iceGathered(pc) {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise(res => {
+      const tm = setTimeout(res, 2500);
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(tm); res(); } });
+    });
+  }
+  async function rtcEnsure(id) {
+    if (!isCloud || !channel || typeof RTCPeerConnection === 'undefined' || !(myPeerId < id)) return;
+    const old = rtcPeers.get(id);
+    const now = performance.now();
+    if (old && (old.open || old.pending || now < old.nextAt || (old.pc.connectionState !== 'failed' && old.pc.connectionState !== 'closed' && now - old.made < 15000))) return;
+    const r = rtcMake(id, (old?.tries || 0) + 1);
+    r.pending = true; r.made = now;
+    try {
+      await r.pc.setLocalDescription(await r.pc.createOffer());
+      await iceGathered(r.pc);
+      if (rtcPeers.get(id) === r) sendMsg({ type: 'rtc', to: id, k: 'offer', sdp: r.pc.localDescription.sdp });
+    } catch { /* ignore */ }
+    r.pending = false;
+    if (!r.open) r.nextAt = performance.now() + Math.min(120000, 6000 * 2 ** r.tries);
+  }
+  async function rtcSignal(msg) {
+    if (msg.to !== myPeerId || typeof RTCPeerConnection === 'undefined') return;
+    const id = msg.peerId;
+    try {
+      if (msg.k === 'offer') {
+        const r = rtcMake(id);
+        r.made = performance.now();
+        await r.pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+        await r.pc.setLocalDescription(await r.pc.createAnswer());
+        await iceGathered(r.pc);
+        if (rtcPeers.get(id) === r) sendMsg({ type: 'rtc', to: id, k: 'answer', sdp: r.pc.localDescription.sdp });
+      } else if (msg.k === 'answer') {
+        const r = rtcPeers.get(id);
+        if (r && r.pc.signalingState === 'have-local-offer') await r.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+      }
+    } catch (err) { console.warn('直连协商失败', err); }
+  }
+  setInterval(() => { for (const id of remotePeers.keys()) rtcEnsure(id); }, 4000);
+
   let lastAvSent = 0, lastAvKey = '', doorsSynced = false;
   function sendAvatar(st) {
     if (!channel && !bc) return;
     const now = performance.now();
-    if (now - lastAvSent < 85) return;
+    if (now - lastAvSent < 30) return;
     const key = `${st.x},${st.y},${st.z},${st.yaw},${st.pitch},${st.spd > 0.05 ? 1 : 0},${st.air},${st.sit}`;
     if (key === lastAvKey && now - lastAvSent < 1500) return;
     lastAvSent = now; lastAvKey = key;
-    sendMsg({ type: 'av', ...st });
+    sendFast('av', { type: 'av', ...st });
   }
   function sendDoor(id, open, sign) {
     sendMsg({ type: 'door', id, open, sign });
@@ -4710,6 +4875,7 @@ const collab = (() => {
   }
   function avatarOff() {
     lastAvKey = '';
+    dropFast('av');                              // 还没发出的人物帧作废，免得晚到把人物又显示出来
     sendMsg({ type: 'av_off' });
   }
 
@@ -4722,8 +4888,18 @@ const collab = (() => {
     }
   }
 
-  function handleMsg(msg) {
+  function handleMsg(msg, via = 'bc') {
     if (!msg || msg.peerId === myPeerId) return;
+    if (msg.type === 'bundle') {
+      if (via === 'bc' && isCloud && rtcOpen(msg.peerId)) return;   // 已直连：服务器那路的低频副本忽略
+      const peer = isCloud ? remotePeers.get(msg.peerId) : ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color });
+      if (!peer) return;
+      if (msg.skin) peer.skin = msg.skin;
+      const lt = netClock(peer, msg.t);
+      for (const m of msg.m || []) handleMsg({ ...m, peerId: msg.peerId, name: msg.name, color: msg.color, skin: msg.skin, _lt: lt }, 'in');
+      return;
+    }
+    if (msg.type === 'rtc') { rtcSignal(msg); return; }
     if (msg.type === 'hello') {
       ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color, editing: msg.editing, joinedAt: msg.joinedAt, cam: msg.cam });
       if (ensureUniqueMyColor()) syncPresence();
@@ -4748,6 +4924,7 @@ const collab = (() => {
     if (msg.type === 'cursor') {
       if (!peer) return;
       peer.targetPos.set(msg.x, msg.y, msg.z);
+      bufPush(peer.curBuf || (peer.curBuf = []), msg._lt ?? netNow(peer), { x: msg.x, y: msg.y, z: msg.z });
       if (!peer.hasCursor) { peer.curPos.copy(peer.targetPos); peer.hasCursor = true; }
       peer.lastCursorAt = performance.now();
       redraw();
@@ -4762,6 +4939,7 @@ const collab = (() => {
       peer.avOn = true;
       if (msg.skin) peer.skin = msg.skin;
       peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, sit: !!msg.sit, chair: msg.chair || null, st: +msg.st || SEAT_TOP, at: performance.now() };
+      bufPush(peer.avBuf || (peer.avBuf = []), msg._lt ?? netNow(peer), peer.av);
       redraw();
       return;
     }
@@ -4775,38 +4953,26 @@ const collab = (() => {
       setRemoteLock(msg.peerId, peer.name, peer.color, msg.itemId, !!msg.editing, !!msg.dragging);
       return;
     }
-    if (msg.type === 'drag') {
+    if (msg.type === 'drag') {          // 只入缓冲，由 tickPeers 每帧平滑回放
       const it = items.get(msg.itemId);
       if (!it || (drag?.it === it) || (placing?.it === it)) return;
-      it.obj.visible = true;
-      it.obj.position.x = msg.x; it.obj.position.z = msg.z;
-      it.obj.quaternion.setFromAxisAngle(Y_AXIS, msg.r);
-      if (it.kind === 'custom' && typeof msg.s === 'number' && Math.abs((it.s || 1) - msg.s) > 1e-4) {
-        it.s = msg.s;
-        it.inner.scale.setScalar(msg.s);
-        it.obj.updateMatrixWorld(true);
-        it.localBox = computeLocalBox(it.obj);
-      } else {
-        it.obj.updateMatrixWorld(true);
-      }
-      const lk = remoteLocks.get(msg.peerId);
-      if (lk) updateLockVisual(lk);
-      shadowsDirty(); redraw();
+      let d = dragNet.get(msg.itemId);
+      if (!d || d.peerId !== msg.peerId) dragNet.set(msg.itemId, d = { peerId: msg.peerId, buf: [] });
+      bufPush(d.buf, msg._lt ?? netNow(peer || remotePeers.get(msg.peerId)), { x: msg.x, z: msg.z, r: msg.r, s: typeof msg.s === 'number' ? msg.s : null });
+      redraw();
       return;
     }
     if (msg.type === 'board_drag') {
       const b = boardItems.get('board:' + msg.id);
       if (!b || drag?.it === b) return;
-      if (b.obj.parent !== scene) scene.attach(b.obj);
-      b.obj.position.fromArray(msg.p);
-      b.obj.quaternion.fromArray(msg.q);
-      setBoardSize(b, msg.w, msg.h);
-      const lk = remoteLocks.get(msg.peerId);
-      if (lk) updateLockVisual(lk);
+      let d = boardNet.get(msg.id);
+      if (!d || d.peerId !== msg.peerId) boardNet.set(msg.id, d = { peerId: msg.peerId, buf: [] });
+      bufPush(d.buf, msg._lt ?? netNow(peer || remotePeers.get(msg.peerId)), { p: msg.p, q: msg.q, w: msg.w, h: msg.h });
       redraw();
       return;
     }
     if (msg.type === 'commit_item') {
+      dragNet.delete(msg.itemId);
       if (msg.pos !== undefined) layout.pos[msg.itemId] = msg.pos;
       if (msg.info !== undefined) layout.info[msg.itemId] = msg.info;
       saveLayout();
@@ -4828,6 +4994,7 @@ const collab = (() => {
     }
     if (msg.type === 'commit_board' && msg.data) {
       const r = msg.data;
+      boardNet.delete(r.id);
       const idx = (layout.boards || []).findIndex(x => x.id === r.id);
       if (idx >= 0) layout.boards[idx] = r; else (layout.boards || (layout.boards = [])).push(r);
       saveLayout();
@@ -4890,7 +5057,7 @@ const collab = (() => {
   async function initCloud(cfg) {
     try {
       const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { realtime: { params: { eventsPerSecond: 25 } } });
+      sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
       room = cfg.room;
       isCloud = true;
 
@@ -4928,8 +5095,9 @@ const collab = (() => {
           const m = list[0];
           const p = ensurePeer({ id: key, ...m });
           if (p) {
-            p.avOn = !!m.fp;
-            if (m.fp && m.avs && (!p.av || performance.now() - p.av.at > 3000)) p.av = { ...m.avs, spd: 0, air: false, at: performance.now() };
+            const fresh = p.av && performance.now() - p.av.at < 3000;     // 刚收到过实时人物帧：以实时帧为准（在线状态有节流，可能偏旧）
+            if (!fresh) p.avOn = !!m.fp;
+            if (m.fp && m.avs && !fresh) { p.av = { ...m.avs, spd: 0, air: false, at: performance.now() }; p.avBuf = []; }
             setRemoteLock(key, p.name, p.color, m.sel || null, !!m.selEdit, !!m.dragging);
           }
         }
@@ -4950,6 +5118,7 @@ const collab = (() => {
         sweepOrphanPeerTags();
         if (ensureUniqueMyColor()) syncPresence();
         renderPresenceUI();
+        for (const id of activeIds) rtcEnsure(id);
       });
       channel.on('presence', { event: 'leave' }, ({ key }) => {
         // 同一标签页刷新会沿用同一个 ID：旧连接的 leave 可能晚于新连接的 join 到达，这时该 ID 仍在线，不能删
@@ -4957,7 +5126,7 @@ const collab = (() => {
         if (channel.presenceState()[key]?.length) return;
         removePeer(key);
       });
-      channel.on('broadcast', { event: 'msg' }, ({ payload }) => handleMsg(payload));
+      channel.on('broadcast', { event: 'msg' }, ({ payload }) => handleMsg(payload, 'bc'));
       channel.subscribe(async st => {
         if (st === 'SUBSCRIBED') {
           await syncPresence();
@@ -4966,6 +5135,7 @@ const collab = (() => {
       });
       const leaveCloud = () => {
         try {
+          for (const id of [...rtcPeers.keys()]) rtcDrop(id);
           sendMsg({ type: 'bye' });
           channel?.untrack();
           sb?.realtime?.disconnect?.();
@@ -5004,7 +5174,17 @@ const collab = (() => {
     renderPresenceUI();
   }
 
-  async function syncPresence() {
+  // 在线状态（Presence）服务器限制每人每 30 秒最多 5 次更新：合并为至少间隔 6.5 秒一次，最后一次总会补发
+  let presLast = -1e9, presTimer = 0;
+  function syncPresence() {
+    if (!channel) return trackNow();
+    const wait = presLast + 6500 - performance.now();
+    if (wait <= 0) { clearTimeout(presTimer); presTimer = 0; return trackNow(); }
+    if (!presTimer) presTimer = setTimeout(() => { presTimer = 0; trackNow(); }, wait);
+    return Promise.resolve();
+  }
+  async function trackNow() {
+    presLast = performance.now();
     const meta = {
       name: myDisplayName(), color: myColor, editing: uiMode === 'edit',
       joinedAt: myJoinedAt, sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
@@ -5022,9 +5202,9 @@ const collab = (() => {
   }
 
   function broadcastCursorFromEvent(e) {
-    if (mode !== 'office' || (!channel && !bc)) return;
+    if (mode !== 'office' || (!channel && !bc) || !remotePeers.size || fp.active || drag) return;   // 第一人称 / 拖动时由人物 / 拖动帧代替
     const now = performance.now();
-    if (now - lastCursorSent < 48) return;
+    if (now - lastCursorSent < 30) return;
     lastCursorSent = now;
     const r = cv.getBoundingClientRect();
     curNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -5032,7 +5212,7 @@ const collab = (() => {
     const hit = curRay.intersectObjects([...pickRoots, ...surfaces], true)[0];
     let pt = hit ? hit.point : curRay.ray.intersectPlane(FLOOR, new THREE.Vector3());
     if (!pt) return;
-    sendMsg({ type: 'cursor', x: +pt.x.toFixed(3), y: +(pt.y + 0.04).toFixed(3), z: +pt.z.toFixed(3) });
+    sendFast('cursor', { type: 'cursor', x: +pt.x.toFixed(3), y: +(pt.y + 0.04).toFixed(3), z: +pt.z.toFixed(3) });
   }
 
   let camTrailTimer = 0;
@@ -5042,11 +5222,11 @@ const collab = (() => {
     clearTimeout(camTrailTimer);
     if (now - lastCamSent >= 360) {
       lastCamSent = now;
-      sendMsg({ type: 'cam', cam: camSnapshot() });
+      sendFast('cam', { type: 'cam', cam: camSnapshot() });
     }
     camTrailTimer = setTimeout(() => {
       lastCamSent = performance.now();
-      sendMsg({ type: 'cam', cam: camSnapshot() });
+      sendFast('cam', { type: 'cam', cam: camSnapshot() });
     }, 400);
   }
 
@@ -5060,20 +5240,20 @@ const collab = (() => {
 
   function broadcastDrag(it) {
     const now = performance.now();
-    if (now - lastDragSent < 45) return;
+    if (now - lastDragSent < 30) return;
     lastDragSent = now;
     const payload = { type: 'drag', itemId: it.name, x: +it.obj.position.x.toFixed(3), z: +it.obj.position.z.toFixed(3), r: +yaw(it.obj.quaternion).toFixed(4) };
     if (it.kind === 'custom') payload.s = +(it.s || 1).toFixed(3);
-    sendMsg(payload);
+    sendFast('drag:' + it.name, payload);
   }
 
   function broadcastBoardDrag(b) {
     const now = performance.now();
-    if (now - lastDragSent < 45) return;
+    if (now - lastDragSent < 30) return;
     lastDragSent = now;
     const wp = b.obj.getWorldPosition(new THREE.Vector3());
     const wq = b.obj.getWorldQuaternion(new THREE.Quaternion());
-    sendMsg({ type: 'board_drag', id: b.id, p: wp.toArray().map(v => +v.toFixed(4)), q: wq.toArray().map(v => +v.toFixed(4)), w: +b.w.toFixed(4), h: +b.h.toFixed(4) });
+    sendFast('board:' + b.id, { type: 'board_drag', id: b.id, p: wp.toArray().map(v => +v.toFixed(4)), q: wq.toArray().map(v => +v.toFixed(4)), w: +b.w.toFixed(4), h: +b.h.toFixed(4) });
   }
 
   // ---- 云端写入统一出口：按顺序串行写入；口令未验证时先补验证，失败则弹窗索要口令并把积压改动补传 ----
@@ -5205,12 +5385,10 @@ const collab = (() => {
         needRedraw = true;
       }
       if (!active) continue;
-      const distSq = p.curPos.distanceToSquared(p.targetPos);
-      if (distSq > 1e-5) {
-        p.curPos.lerp(p.targetPos, 0.25);
-        needRedraw = true;
-      } else {
-        p.curPos.copy(p.targetPos);
+      const cs = p.curBuf && bufSample(p.curBuf, netRT(p));
+      if (cs) {
+        if (Math.abs(cs.x - p.curPos.x) + Math.abs(cs.y - p.curPos.y) + Math.abs(cs.z - p.curPos.z) > 1e-4) needRedraw = true;
+        p.curPos.set(cs.x, cs.y, cs.z);
       }
       p.cursorObj.group.position.copy(p.curPos);
       p.cursorObj.group.quaternion.copy(camera.quaternion);
@@ -5223,6 +5401,45 @@ const collab = (() => {
         p.cursorObj.tag.visible = !hideDupTag;
         needRedraw = true;
       }
+    }
+    // 他人拖动的家具 / 画板：按缓冲平滑回放
+    for (const [id, d] of dragNet) {
+      const it = items.get(id);
+      if (!it || drag?.it === it || placing?.it === it) { dragNet.delete(id); continue; }
+      const p = remotePeers.get(d.peerId);
+      const v = bufSample(d.buf, netRT(p));
+      if (!v) continue;
+      const o = it.obj, r0 = yaw(o.quaternion);
+      if (Math.abs(o.position.x - v.x) + Math.abs(o.position.z - v.z) + Math.abs(r0 - v.r) > 1e-5 || !o.visible) {
+        o.visible = true;
+        o.position.x = v.x; o.position.z = v.z;
+        o.quaternion.setFromAxisAngle(Y_AXIS, v.r);
+        if (it.kind === 'custom' && typeof v.s === 'number' && Math.abs((it.s || 1) - v.s) > 1e-4) {
+          it.s = v.s; it.inner.scale.setScalar(v.s);
+          o.updateMatrixWorld(true);
+          it.localBox = computeLocalBox(o);
+        } else o.updateMatrixWorld(true);
+        const lk = remoteLocks.get(d.peerId);
+        if (lk) updateLockVisual(lk);
+        shadowsDirty();
+        needRedraw = true;
+      }
+      if (netNow(p) - d.buf[d.buf.length - 1].t > 3000) dragNet.delete(id);
+    }
+    for (const [id, d] of boardNet) {
+      const b = boardItems.get('board:' + id);
+      if (!b || drag?.it === b) { boardNet.delete(id); continue; }
+      const bp = remotePeers.get(d.peerId);
+      const v = bufSample(d.buf, netRT(bp));
+      if (!v) continue;
+      if (b.obj.parent !== scene) scene.attach(b.obj);
+      b.obj.position.fromArray(v.p);
+      b.obj.quaternion.fromArray(v.q).normalize();
+      setBoardSize(b, v.w, v.h);
+      const lk = remoteLocks.get(d.peerId);
+      if (lk) updateLockVisual(lk);
+      needRedraw = true;
+      if (netNow(bp) - d.buf[d.buf.length - 1].t > 3000) boardNet.delete(id);
     }
     for (const lk of remoteLocks.values()) updateLockVisual(lk);
     return needRedraw;
@@ -5245,7 +5462,7 @@ const collab = (() => {
       }
     },
     syncPresence, verifyPass, broadcastCursorFromEvent, broadcastCameraThrottled,
-    setLock, broadcastDrag, broadcastBoardDrag,
+    setLock, broadcastDrag, broadcastBoardDrag, rtcOpen, rtcDrop,
     commitItemPos, commitItemInfoDebounced, commitBoard, commitBoardDebounced,
     deleteBoard: deleteBoardRemote, commitModel, commitModelDebounced, deleteModel: deleteModelRemote,
     replaceAll, resetPositions, uploadMedia, tickPeers, sendAvatar, avatarOff, sendDoor,
