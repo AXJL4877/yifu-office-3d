@@ -406,6 +406,12 @@
   body.fp-aim #fp-crosshair { background: var(--pick); width: 10px; height: 10px; margin: -5px 0 0 -5px; box-shadow: 0 0 0 2px #fff; }
   body.fp-carry #fp-crosshair { background: transparent; width: 18px; height: 18px; margin: -9px 0 0 -9px; box-shadow: 0 0 0 2px var(--pick); }
   body.fp-mode .bubble-wrap { display: none !important; }
+  #fp-interact {
+    position: fixed; left: 50%; top: calc(50% + 20px); transform: translateX(-50%); z-index: 15; pointer-events: none;
+    font: 600 12px/1 var(--font-text); color: #fff; background: rgba(28, 37, 48, 0.78);
+    padding: 5px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  #fp-interact kbd { font: 700 11px/1 var(--font-data); background: #fff; color: var(--ink); border-radius: 4px; padding: 2px 5px; margin-right: 6px; }
   .remote-avatar-tag {
     pointer-events: none; user-select: none;
     font: 600 11px/1 var(--font-text); color: #fff; padding: 4px 8px; border-radius: 999px;
@@ -431,6 +437,7 @@
 <div id="stage"></div>
 <div id="status">正在载入模型…</div>
 <div id="fp-crosshair" aria-hidden="true"></div>
+<div id="fp-interact" hidden></div>
 <div id="drop-mask" hidden>松开鼠标，贴上画板媒体（图片/视频/GIF/PDF）或导入 3D 模型（GLB/OBJ/STL/FBX）</div>
 
 <div class="ui">
@@ -490,7 +497,7 @@
     <div id="toast" class="toast" hidden></div>
     <div id="ctx-hint" class="ctx-hint">点选家具即可移动 · 「＋ 添加」放画板或 3D 模型 · 也可直接把文件拖进画面</div>
     <div id="fp-hud" class="fp-hud" aria-label="第一人称控制">
-      <span class="fp-keys"><kbd>WASD</kbd> 走 <kbd>Shift</kbd> 跑 <kbd>空格</kbd> 跳</span>
+      <span class="fp-keys"><kbd>WASD</kbd> 走 <kbd>Shift</kbd> 跑 <kbd>空格</kbd> 跳 <kbd>E</kbd> 开门 / 坐下</span>
       <span class="fp-keys fp-edit-keys"><kbd>点击</kbd> 拿起 / 放下 <kbd>R</kbd> 旋转 <kbd>滚轮</kbd> 远近 <kbd>Del</kbd> 收纳</span>
       <span id="fp-look-tip" class="fp-tip">点击画面锁定视角</span>
       <button id="btn-fp-edit" class="fp-edit-btn" type="button">✎ 摆放</button>
@@ -918,7 +925,7 @@ const camBlockers = [];
 function mergeStatic(root) {
   root.updateMatrixWorld(true);
   const lampSet = new Set(lamps), upperSet = new Set(upper), meshes = [], groups = new Map();
-  root.traverse(o => { if (o.isMesh && !inMovable(o)) meshes.push(o); });
+  root.traverse(o => { if (o.isMesh && !inMovable(o) && !inDoor(o)) meshes.push(o); });
   for (const o of meshes) {
     const top = topName(o, root);
     const isBlocker = /^(Wall_|Glass_|Door_)/.test(top);
@@ -1086,6 +1093,7 @@ async function load() {
     addGrid(root);
     setupColliders(root);
     setupEditor(root);
+    setupDoors(root);
     mergeStatic(root);
     renderer.shadowMap.needsUpdate = true;
     goView(VIEWS[Q.get('view')] ? Q.get('view') : 'axo', true);
@@ -3775,6 +3783,10 @@ cv.addEventListener('pointerup', e => {
     return;
   }
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
+    setRay(e);
+    const dh = doorRayHit(ray);
+    const itemDist = down.it && pick.lastPoint ? pick.lastPoint.distanceTo(camera.position) : Infinity;
+    if (dh && dh.distance <= itemDist + 0.05 && mode === 'office') { toggleDoor(dh.door, camera.position); down = null; return; }
     select(down.it);
   }
   down = null;
@@ -4134,7 +4146,7 @@ function makeBlockyAvatar(peer) {
   g.add(model);
   const mixer = new THREE.AnimationMixer(model);
   const acts = {};
-  for (const n of ['idle', 'walk', 'sprint']) {
+  for (const n of ['idle', 'walk', 'sprint', 'sit']) {
     if (!avKit.clips[n]) continue;
     acts[n] = mixer.clipAction(avKit.clips[n]);
     acts[n].enabled = true;
@@ -4255,7 +4267,7 @@ function updateAvatar(p, now) {
     av.yaw = s.yaw;
   }
   const k = 1 - Math.exp(-12 * dt);
-  _avV.set(s.x, s.y, s.z);
+  _avV.set(s.x, s.y + (s.sit && av.blocky ? AV_SIT_LIFT : 0), s.z);
   const gap = av.group.position.distanceTo(_avV);
   if (gap > 4) av.group.position.copy(_avV); else av.group.position.lerp(_avV, k);
   let dy = s.yaw - av.yaw;
@@ -4264,7 +4276,7 @@ function updateAvatar(p, now) {
   av.group.rotation.y = av.yaw;
   av.spd += ((s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
   if (av.blocky) {
-    const want = av.spd > 3.9 ? 'sprint' : av.spd > 0.3 ? 'walk' : 'idle';
+    const want = s.sit ? 'sit' : av.spd > 3.9 ? 'sprint' : av.spd > 0.3 ? 'walk' : 'idle';
     const next = av.acts[want] ? want : av.cur;
     if (next && next !== av.cur) {
       const a = av.acts[next];
@@ -4638,15 +4650,19 @@ const collab = (() => {
     };
   };
 
-  let lastAvSent = 0, lastAvKey = '';
+  let lastAvSent = 0, lastAvKey = '', doorsSynced = false;
   function sendAvatar(st) {
     if (!channel && !bc) return;
     const now = performance.now();
     if (now - lastAvSent < 85) return;
-    const key = `${st.x},${st.y},${st.z},${st.yaw},${st.pitch},${st.spd > 0.05 ? 1 : 0},${st.air}`;
+    const key = `${st.x},${st.y},${st.z},${st.yaw},${st.pitch},${st.spd > 0.05 ? 1 : 0},${st.air},${st.sit}`;
     if (key === lastAvKey && now - lastAvSent < 1500) return;
     lastAvSent = now; lastAvKey = key;
     sendMsg({ type: 'av', ...st });
+  }
+  function sendDoor(id, open, sign) {
+    sendMsg({ type: 'door', id, open, sign });
+    syncPresence();
   }
   function avatarOff() {
     lastAvKey = '';
@@ -4680,6 +4696,7 @@ const collab = (() => {
       return;
     }
     if (msg.type === 'bye') { removePeer(msg.peerId); return; }
+    if (msg.type === 'door') { applyDoorState(msg.id, !!msg.open, msg.sign); return; }
 
     // 云端模式下以 Presence 为在线真源，避免刚离开成员的延迟广播把已清理的幽灵标签重新复活
     const peer = isCloud ? remotePeers.get(msg.peerId) : ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color });
@@ -4699,7 +4716,7 @@ const collab = (() => {
       if (!peer) return;
       peer.avOn = true;
       if (msg.skin) peer.skin = msg.skin;
-      peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, at: performance.now() };
+      peer.av = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, spd: msg.spd, air: !!msg.air, sit: !!msg.sit, chair: msg.chair || null, at: performance.now() };
       redraw();
       return;
     }
@@ -4871,6 +4888,14 @@ const collab = (() => {
             setRemoteLock(key, p.name, p.color, m.sel || null, !!m.selEdit, !!m.dragging);
           }
         }
+        // 刚进房时沿用在线成员已打开的门
+        if (!doorsSynced && activeIds.size) {
+          doorsSynced = true;
+          for (const [key, list] of Object.entries(st)) {
+            if (key === myPeerId) continue;
+            for (const [id, sg] of list?.[0]?.doors || []) applyDoorState(id, true, sg);
+          }
+        }
         for (const id of [...remotePeers.keys()]) {
           if (!activeIds.has(id)) removePeer(id);
         }
@@ -4938,7 +4963,7 @@ const collab = (() => {
     const meta = {
       name: myDisplayName(), color: myColor, editing: uiMode === 'edit',
       joinedAt: myJoinedAt, sel: curLockId, selEdit: curLockEdit, dragging: curLockDrag,
-      cam: camSnapshot(), skin: mySkin(), ...fpPresence(),
+      cam: camSnapshot(), skin: mySkin(), doors: openDoorsList(), ...fpPresence(),
     };
     if (channel) await channel.track(meta).catch(() => {});
     else if (bc) bc.postMessage({ type: 'hello', peerId: myPeerId, ...meta, needReply: false });
@@ -5178,13 +5203,160 @@ const collab = (() => {
     setLock, broadcastDrag, broadcastBoardDrag,
     commitItemPos, commitItemInfoDebounced, commitBoard, commitBoardDebounced,
     deleteBoard: deleteBoardRemote, commitModel, commitModelDebounced, deleteModel: deleteModelRemote,
-    replaceAll, resetPositions, uploadMedia, tickPeers, sendAvatar, avatarOff,
+    replaceAll, resetPositions, uploadMedia, tickPeers, sendAvatar, avatarOff, sendDoor,
   };
 })();
 
 controls.addEventListener('change', () => collab.broadcastCameraThrottled());
 
 // ================= 第一人称漫游（行走 / Shift 奔跑 / Space 跳跃 / 完整防穿模碰撞 / 可跳上桌椅） =================
+// ================= 门：按施工图的合页位置与开启方向做开关动画，关着时挡路，多人同步 =================
+// hinge: 合页在门洞 a 端（局部 -X）或 b 端（局部 +X）；swing: 打开后门扇朝向的世界方向（施工图开启弧线），double = 地弹簧双向门
+const DOOR_DEFS = {
+  Door_meetA: { hinge: 'a', swing: [-1, 0, 0] },   // 会议室：合页北端，向西开进会议室（施工图合页标记；与小会议室门同一道隔墙同向）
+  Door_meetB: { hinge: 'b', swing: [-1, 0, 0] },   // 小会议室：合页南端，向西开进室内（施工图开启弧线）
+  Door_core:  { hinge: 'b', swing: [-1, 0, 0] },   // 核心筒侧门：合页北端，向西开进办公区（施工图开启弧线）
+  Door_entry: { double: true },                    // 入口无框玻璃双开门：地弹簧，双向推开
+};
+const DOOR_ANGLE = THREE.MathUtils.degToRad(88);
+const doors = new Map();
+function inDoor(o) { for (; o; o = o.parent) if (/^Door_/.test(o.name)) return true; return false; }
+function doorOf(o) { for (; o; o = o.parent) if (/^Door_/.test(o.name) && doors.has(o.name)) return doors.get(o.name); return null; }
+function setupDoors(root) {
+  root.updateMatrixWorld(true);
+  const objs = [];
+  root.traverse(o => { if (/^Door_/.test(o.name) && !inDoor(o.parent)) objs.push(o); });
+  for (const obj of objs) {
+    const def = DOOR_DEFS[obj.name] || { double: true };
+    const inv = obj.matrixWorld.clone().invert();
+    const meshes = [];
+    obj.traverse(o => { if (o.isMesh) meshes.push(o); });
+    if (!meshes.length) continue;
+    const locals = meshes.map(m => {
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone());
+      for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      return { m, g };
+    });
+    const box = new THREE.Box3();
+    for (const { g } of locals) { g.computeBoundingBox(); box.union(g.boundingBox); }
+    const midX = (box.min.x + box.max.x) / 2, halfW = (box.max.x - box.min.x) / 2;
+    // 双开门：门洞收边（上框与两侧立边）不动，左右两扇各自绕外侧合页转
+    const classify = (cx, cy) => {
+      if (!def.double) return 'leaf';
+      if (cy > box.max.y - 0.03 || Math.abs(cx - midX) > halfW - 0.024) return 'frame';
+      return cx < midX ? 'L' : 'R';
+    };
+    const buckets = new Map();   // key -> Map(mesh -> {pos:[], nor:[]})
+    for (const { m, g } of locals) {
+      const P = g.attributes.position, N = g.attributes.normal;
+      for (let i = 0; i < P.count; i += 3) {
+        const cx = (P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, cy = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3;
+        const key = classify(cx, cy);
+        if (!buckets.has(key)) buckets.set(key, new Map());
+        const bm = buckets.get(key);
+        if (!bm.has(m)) bm.set(m, { pos: [], nor: [], minX: Infinity, maxX: -Infinity });
+        const e = bm.get(m);
+        for (let k = 0; k < 3; k++) {
+          const x = P.getX(i + k);
+          e.pos.push(x, P.getY(i + k), P.getZ(i + k));
+          if (N) e.nor.push(N.getX(i + k), N.getY(i + k), N.getZ(i + k)); else e.nor.push(0, 1, 0);
+          e.minX = Math.min(e.minX, x); e.maxX = Math.max(e.maxX, x);
+        }
+      }
+    }
+    for (const m of meshes) m.parent.remove(m);
+    const leaves = [];
+    for (const [key, bm] of buckets) {
+      let minX = Infinity, maxX = -Infinity;
+      for (const e of bm.values()) { minX = Math.min(minX, e.minX); maxX = Math.max(maxX, e.maxX); }
+      let hingeX = 0, dx = 1, holder = obj;
+      if (key !== 'frame') {
+        if (key === 'L') { hingeX = minX; dx = 1; }
+        else if (key === 'R') { hingeX = maxX; dx = -1; }
+        else if (def.hinge === 'b') { hingeX = maxX; dx = -1; }
+        else { hingeX = minX; dx = 1; }
+        holder = new THREE.Object3D();
+        holder.position.set(hingeX, 0, 0);
+        obj.add(holder);
+        leaves.push({ pivot: holder, dx });
+      }
+      for (const [m, e] of bm) {
+        const g = new THREE.BufferGeometry();
+        const pos = new Float32Array(e.pos);
+        if (key !== 'frame') for (let i = 0; i < pos.length; i += 3) pos[i] -= hingeX;
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(e.nor), 3));
+        const mesh = new THREE.Mesh(g, m.material);
+        mesh.castShadow = m.castShadow; mesh.receiveShadow = m.receiveShadow; mesh.renderOrder = m.renderOrder;
+        holder.add(mesh);
+      }
+    }
+    const d = { name: obj.name, obj, leaves, double: !!def.double, open: false, sign: 1, cur: 0, goal: 0 };
+    // 单向门：选出让门扇打开后朝向施工图开启方向的转向
+    if (!def.double && def.swing && leaves.length) {
+      const want = new THREE.Vector3(...def.swing);
+      const q = obj.getWorldQuaternion(new THREE.Quaternion());
+      const lf = leaves[0];
+      const tip = sg => { const th = sg * lf.dx * DOOR_ANGLE; return new THREE.Vector3(lf.dx * Math.cos(th), 0, -lf.dx * Math.sin(th)).applyQuaternion(q); };
+      d.sign = tip(1).dot(want) >= tip(-1).dot(want) ? 1 : -1;
+    }
+    doors.set(obj.name, d);
+  }
+}
+function doorPassable(name) { const d = doors.get(name); return !d || d.cur > 0.35; }
+function applyDoorState(name, open, sign) {
+  const d = doors.get(name);
+  if (!d) return;
+  d.open = !!open;
+  if (d.double && open && (sign === 1 || sign === -1)) d.sign = sign;
+  d.goal = d.open ? 1 : 0;
+  redraw();
+}
+function toggleDoor(d, fromPos) {
+  const open = !d.open;
+  if (open && d.double && fromPos) {
+    const lp = d.obj.worldToLocal(fromPos.clone());
+    d.sign = lp.z > 0 ? 1 : -1;                     // 双向门：朝远离开门人的一侧推开
+  }
+  applyDoorState(d.name, open, d.sign);
+  collab.sendDoor(d.name, open, d.sign);
+}
+function openDoorsList() { return [...doors.values()].filter(d => d.open).map(d => [d.name, d.sign]); }
+let doorLastT = 0;
+function tickDoors(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - (doorLastT || now)) / 1000)) || 0.016;
+  doorLastT = now;
+  let moving = false;
+  for (const d of doors.values()) {
+    if (Math.abs(d.goal - d.cur) < 0.0015) { if (d.cur !== d.goal) { d.cur = d.goal; moving = true; shadowsDirty(); } else continue; }
+    else { d.cur += (d.goal - d.cur) * (1 - Math.exp(-5.5 * dt)); moving = true; }
+    const e = d.cur < 0.5 ? 2 * d.cur * d.cur : 1 - Math.pow(-2 * d.cur + 2, 2) / 2;
+    for (const lf of d.leaves) lf.pivot.rotation.y = d.sign * lf.dx * DOOR_ANGLE * e;
+  }
+  return moving;
+}
+function doorRayHit(raycaster, maxDist = Infinity) {
+  const objs = [...doors.values()].map(d => d.obj);
+  const h = objs.length ? raycaster.intersectObjects(objs, true)[0] : null;
+  return h && h.distance <= maxDist ? { door: doorOf(h.object), distance: h.distance } : null;
+}
+
+// ================= 座椅：第一人称对准椅子按 E（或点击）坐下，WASD / 空格起身；他人看到坐姿 =================
+const SEAT_TOP = 0.485, SEAT_EYE = 1.2, AV_SIT_LIFT = 0.09;
+function chairOf(o) { for (; o; o = o.parent) if (/^Chair_/.test(o.name)) return o; return null; }
+const _seatP = new THREE.Vector3(), _seatQ = new THREE.Quaternion();
+function seatPose(chair) {
+  chair.updateMatrixWorld(true);
+  chair.getWorldPosition(_seatP); chair.getWorldQuaternion(_seatQ);
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(_seatQ); f.y = 0; f.normalize();   // 人坐下后面朝的方向（椅背在反方向）
+  return { x: _seatP.x, z: _seatP.z, yaw: Math.atan2(-f.x, -f.z), f };
+}
+function seatTakenBy(chairName) {
+  for (const p of remotePeers.values()) if (p.avOn && p.av?.sit && p.av.chair === chairName) return p;
+  return null;
+}
+
 const FP_R = 0.23, FP_EYE = 1.62, FP_H = 1.76, FP_CEIL = 2.95;
 function fpPresence() {
   if (!fp.active) return { fp: false };
@@ -5202,6 +5374,7 @@ const fp = {
   keys: new Set(),
   dragLook: null,
   lastNow: 0,
+  sit: null,
 };
 const fpLookTip = document.getElementById('fp-look-tip');
 
@@ -5223,7 +5396,7 @@ function resolveFPHorizontal(movOBBs) {
       pOBB.cx = fp.x; pOBB.cz = fp.z;
     }
     for (const b of staticOBBs) {
-      if (/^Door_/.test(b.name)) continue;                                  // 玻璃门洞允许自由进出会议室
+      if (/^Door_/.test(b.name) && doorPassable(b.name)) continue;          // 门打开后才能通过
       if (fp.y >= b.y1 - 0.14 || fp.y + FP_H <= b.y0 + 0.05) continue;      // 门头过梁下方 / 矮台上方不水平阻挡
       const m = satMTV(pOBB, b, 0);
       if (m) { fp.x += m.x; fp.z += m.z; pOBB.cx = fp.x; pOBB.cz = fp.z; }
@@ -5261,6 +5434,7 @@ function enterFP() {
   fp.fov = 56;
   fp.keys.clear();
   fp.dragLook = null;
+  fp.sit = null;
   fp.lastNow = performance.now();
   resolveFPHorizontal(fpMovableOBBs());
 
@@ -5280,6 +5454,8 @@ function exitFP(targetView = 'axo') {
   if (!fp.active) return;
   if (fpCarry) fpDrop();
   fpClearAim();
+  fp.sit = null;
+  fpInteractEl.hidden = true;
   fp.active = false;
   collab.avatarOff();
   collab.syncPresence();
@@ -5314,7 +5490,7 @@ document.addEventListener('mousemove', e => {
 cv.addEventListener('pointerdown', e => {
   if (!fp.active || e.button !== 0) return;
   if (document.pointerLockElement === cv) {
-    if (uiMode === 'edit') fpEditClick();
+    if (uiMode === 'edit') fpEditClick(); else fpInteract();
     return;
   }
   fp.dragLook = { x: e.clientX, y: e.clientY, moved: false };
@@ -5343,6 +5519,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && document.pointerLockElement !== cv) {
     exitFP('axo'); e.preventDefault(); return;
   }
+  if (e.code === 'KeyE' && !e.repeat) { fpInteract(); e.preventDefault(); return; }
   if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Space)$/.test(e.code)) {
     fp.keys.add(e.code);
     e.preventDefault();
@@ -5353,6 +5530,84 @@ addEventListener('keyup', e => {
   if (fp.keys.has(e.code)) fp.keys.delete(e.code);
 });
 addEventListener('blur', () => { fp.keys.clear(); fp.dragLook = null; });
+
+// ---------- 第一人称交互：准星对准门 / 椅子，E 或点击触发 ----------
+const fpInteractEl = document.getElementById('fp-interact');
+const interactRay = new THREE.Raycaster();
+let fpTarget = null, fpTargetAt = 0;
+function fpFindTarget() {
+  interactRay.setFromCamera(new THREE.Vector2(0, 0), camera);
+  interactRay.far = 3;
+  const dh = doorRayHit(interactRay, 2.8);
+  const ih = interactRay.intersectObjects([...pickRoots, ...occluders], true)[0];
+  if (dh && (!ih || dh.distance <= ih.distance + 0.05)) return { kind: 'door', door: dh.door };
+  if (ih && ih.distance < 2.4) {
+    const ch = chairOf(ih.object);
+    if (ch) return { kind: 'chair', chair: ch };
+  }
+  return null;
+}
+function fpUpdateInteract(now) {
+  if (now - fpTargetAt < 90) return;
+  fpTargetAt = now;
+  fpTarget = fp.sit || fpCarry ? null : fpFindTarget();
+  const txt = fp.sit ? '<kbd>E</kbd>起身' : !fpTarget ? '' : fpTarget.kind === 'door' ? `<kbd>E</kbd>${fpTarget.door.open ? '关门' : '开门'}` : '<kbd>E</kbd>坐下';
+  if (fpInteractEl.innerHTML !== txt) fpInteractEl.innerHTML = txt;
+  fpInteractEl.hidden = !txt;
+}
+function fpInteract() {
+  if (fp.sit) { fpStandUp(); return; }
+  const t = fpFindTarget();
+  if (!t) return;
+  if (t.kind === 'door') { toggleDoor(t.door, camera.position); fpTargetAt = 0; return; }
+  if (t.kind === 'chair') fpSitOn(t.chair);
+}
+function fpSitOn(chair) {
+  const who = seatTakenBy(chair.name);
+  if (who) { showToast(`${who.name} 正坐在这把椅子上`, true, 2000); return; }
+  if (fpCarry) fpDrop();
+  const s = seatPose(chair);
+  fp.sit = { chair, standX: fp.x, standZ: fp.z };
+  fp.keys.clear();
+  fp.vx = fp.vy = fp.vz = 0;
+  fp.yaw = s.yaw; fp.pitch = -0.1;
+  fpTargetAt = 0;
+  collab.syncPresence();
+  showToast('已坐下 · WASD / 空格 / E 起身', false, 2200);
+  redraw();
+}
+function fpStandUp() {
+  const st = fp.sit;
+  if (!st) return;
+  fp.sit = null;
+  const s = seatPose(st.chair);
+  // 从椅子后方起身（避开桌子）；被挡时回到坐下前站的位置
+  fp.x = s.x - s.f.x * 0.6; fp.z = s.z - s.f.z * 0.6; fp.y = 0;
+  const bx = fp.x, bz = fp.z;
+  resolveFPHorizontal(fpMovableOBBs());
+  if (Math.hypot(fp.x - bx, fp.z - bz) > 0.45 || !inFloor(fp.x, fp.z)) { fp.x = st.standX; fp.z = st.standZ; resolveFPHorizontal(fpMovableOBBs()); }
+  fp.vx = fp.vy = fp.vz = 0;
+  fp.onGround = true;
+  fpTargetAt = 0;
+  collab.syncPresence();
+  redraw();
+}
+function tickFPSeated(now) {
+  const s = seatPose(fp.sit.chair);
+  fp.x = s.x; fp.z = s.z; fp.y = 0;
+  camera.position.set(s.x + s.f.x * 0.04, SEAT_EYE, s.z + s.f.z * 0.04);
+  const cp = Math.cos(fp.pitch), sp = Math.sin(fp.pitch);
+  const lx = -Math.sin(fp.yaw) * cp, ly = sp, lz = -Math.cos(fp.yaw) * cp;
+  controls.target.set(camera.position.x + lx * 2, camera.position.y + ly * 2, camera.position.z + lz * 2);
+  camera.lookAt(controls.target);
+  if (Math.abs(fp.fov - 56) > 0.03) { fp.fov += (56 - fp.fov) * 0.2; camera.fov = fp.fov; camera.updateProjectionMatrix(); }
+  fpUpdateInteract(now);
+  collab.sendAvatar({
+    x: +(s.x - s.f.x * 0.08).toFixed(3), y: 0, z: +(s.z - s.f.z * 0.08).toFixed(3),
+    yaw: +s.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2), spd: 0, air: false, sit: 1, chair: fp.sit.chair.name,
+  });
+  return true;
+}
 
 // ---------- 第一人称编辑：准星对准家具点击拿起、走动搬运、再点击放下 ----------
 let fpAimAt = 0;
@@ -5465,6 +5720,10 @@ document.getElementById('btn-fp-edit').onclick = async () => {
 function tickFP(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - fp.lastNow) / 1000));
   fp.lastNow = now;
+  if (fp.sit) {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].some(k => fp.keys.has(k))) { fpStandUp(); fp.keys.delete('Space'); }
+    else return tickFPSeated(now);
+  }
 
   let fwd = 0, strafe = 0;
   if (fp.keys.has('KeyW') || fp.keys.has('ArrowUp')) fwd += 1;
@@ -5553,10 +5812,11 @@ function tickFP(now) {
     collab.broadcastCameraThrottled();
   }
   fpTickEdit(now);
+  fpUpdateInteract(now);
   collab.sendAvatar({
     x: +fp.x.toFixed(3), y: +fp.y.toFixed(3), z: +fp.z.toFixed(3),
     yaw: +fp.yaw.toFixed(3), pitch: +fp.pitch.toFixed(2),
-    spd: +(fp.onGround ? speed : 0).toFixed(2), air: !fp.onGround,
+    spd: +(fp.onGround ? speed : 0).toFixed(2), air: !fp.onGround, sit: 0,
   });
   return true;
 }
@@ -5621,6 +5881,7 @@ renderer.setAnimationLoop(now => {
     if (controls.update()) dirty = true;
   }
   if (collab.tickPeers(now)) dirty = true;
+  if (tickDoors(now)) dirty = true;
 
   // 检查可见的视频画板与 GIF 动图画板
   for (const b of boardItems.values()) {
