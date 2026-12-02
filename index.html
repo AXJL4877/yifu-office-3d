@@ -361,8 +361,15 @@
   }
   .skin-grid button:hover { background: #fff; border-color: #cbd2d9; }
   .skin-grid button[aria-checked="true"] { background: #fff; border-color: var(--pick); box-shadow: 0 0 0 1.5px var(--pick); }
-  .skin-grid img { width: 100%; aspect-ratio: 1; image-rendering: pixelated; display: block; }
-  .modal-card .skin-credit { font-size: 10.5px; color: var(--muted); margin: -4px 0 0; }
+  .skin-grid .av-ico { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 3px 0 2px; }
+  .skin-grid .av-ico i { display: block; }
+  .skin-grid .av-ico .cap { width: 34%; height: 4px; background: var(--cap); border-radius: 2px 2px 0 0; }
+  .skin-grid .av-ico .face { width: 32%; height: 8px; background: var(--skin); }
+  .skin-grid .av-ico .shirt {
+    width: 62%; height: 11px; border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, transparent 43%, #eeeae3 43%, #eeeae3 57%, transparent 57%), var(--shirt);
+  }
+  .skin-grid .av-ico .pants { width: 40%; height: 11px; background: linear-gradient(90deg, var(--pants) 46%, transparent 46%, transparent 54%, var(--pants) 54%); }
   .m-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
   .m-acts button {
     font: 500 13px var(--font-text); border-radius: 7px; padding: 8px 14px; cursor: pointer;
@@ -589,7 +596,6 @@
       <span>你的形象（进入第一人称时，其他成员看到的人物）</span>
       <div id="auth-skins" class="skin-grid" role="radiogroup" aria-label="选择形象"></div>
     </div>
-    <p class="skin-credit">人物素材：Kenney Blocky Characters（CC0）</p>
     <label id="auth-pass-wrap" class="m-field">
       <span>团队编辑口令</span>
       <input id="auth-pass" type="password" maxlength="40" placeholder="请输入编辑口令">
@@ -1105,42 +1111,57 @@ async function load() {
 }
 
 // ================= 碰撞体积引擎：室内地面多边形 + 建筑墙柱玻璃有向包围盒（OBB） + 家具防穿模 + 镜头防穿墙 =================
-const floorTris = [];
-const floorEdges = [];
+const FLOOR_AREA = { tris: [], edges: [] };   // 办公室地面（家具摆放范围）
+const WALK_AREA = { tris: [], edges: [] };    // 第一人称可走范围（含走廊）
 const staticOBBs = [];
 const COLLIDE_EPS = 0.0035;   // 3.5mm 容差：允许工位边靠边 0mm 严丝合缝贴合，同时拦截任何实质穿模
 
-function setupColliders(root) {
-  const floor = root.getObjectByName('Floor');
-  if (floor && floor.isMesh) {
-    floor.updateMatrixWorld(true);
-    const g = floor.geometry;
-    const pos = g.attributes.position;
-    const idx = g.index ? g.index.array : [...Array(pos.count).keys()];
-    const edgeMap = new Map();
-    const qk = (x, z) => Math.round(x * 1000) + ',' + Math.round(z * 1000);
-    const v = i => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(floor.matrixWorld);
-    for (let i = 0; i < idx.length; i += 3) {
-      const a = v(idx[i]), b = v(idx[i + 1]), c = v(idx[i + 2]);
-      floorTris.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, cx: c.x, cz: c.z });
-      for (const [p1, p2] of [[a, b], [b, c], [c, a]]) {
-        const k1 = qk(p1.x, p1.z), k2 = qk(p2.x, p2.z);
-        const key = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
-        const e = edgeMap.get(key);
-        if (e) e.n++;
-        else edgeMap.set(key, { ax: p1.x, az: p1.z, bx: p2.x, bz: p2.z, n: 1 });
-      }
+// 地面区域：三角形（判定点是否在地面上）+ 外边界边（出界时推回）
+function areaTris(mesh, out, topOnly) {
+  mesh.updateMatrixWorld(true);
+  const g = mesh.geometry, pos = g.attributes.position;
+  const idx = g.index ? g.index.array : [...Array(pos.count).keys()];
+  const v = i => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = v(idx[i]), b = v(idx[i + 1]), c = v(idx[i + 2]);
+    if (topOnly) {                                   // 走廊地面是有厚度的板：只取朝上的顶面
+      const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+      if (Math.abs(n.y) < 0.9 || Math.max(a.y, b.y, c.y) < -0.01) continue;
     }
-    for (const e of edgeMap.values()) {
-      if (e.n !== 1) continue;
-      const dx = e.bx - e.ax, dz = e.bz - e.az, len = Math.hypot(dx, dz);
-      if (len < 1e-3) continue;
-      let nx = -dz / len, nz = dx / len;
-      const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
-      if (!inFloor(mx + nx * 0.06, mz + nz * 0.06)) { nx = -nx; nz = -nz; }
-      floorEdges.push({ ax: e.ax, az: e.az, bx: e.bx, bz: e.bz, dx: dx / len, dz: dz / len, nx, nz, len });
+    out.tris.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, cx: c.x, cz: c.z });
+  }
+}
+function areaEdges(area) {
+  const edgeMap = new Map();
+  const qk = (x, z) => Math.round(x * 1000) + ',' + Math.round(z * 1000);
+  for (const t of area.tris) {
+    for (const [ax, az, bx, bz] of [[t.ax, t.az, t.bx, t.bz], [t.bx, t.bz, t.cx, t.cz], [t.cx, t.cz, t.ax, t.az]]) {
+      const k1 = qk(ax, az), k2 = qk(bx, bz);
+      const key = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
+      const e = edgeMap.get(key);
+      if (e) e.n++;
+      else edgeMap.set(key, { ax, az, bx, bz, n: 1 });
     }
   }
+  for (const e of edgeMap.values()) {
+    if (e.n !== 1) continue;
+    const dx = e.bx - e.ax, dz = e.bz - e.az, len = Math.hypot(dx, dz);
+    if (len < 1e-3) continue;
+    let nx = -dz / len, nz = dx / len;
+    const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
+    if (!inFloor(mx + nx * 0.06, mz + nz * 0.06, area)) { nx = -nx; nz = -nz; }
+    area.edges.push({ ax: e.ax, az: e.az, bx: e.bx, bz: e.bz, dx: dx / len, dz: dz / len, nx, nz, len });
+  }
+}
+
+function setupColliders(root) {
+  const floor = root.getObjectByName('Floor');
+  if (floor && floor.isMesh) { areaTris(floor, FLOOR_AREA, false); areaEdges(FLOOR_AREA); }
+  // 第一人称可走范围 = 办公室地面 + 门外公共走廊/电梯厅（家具摆放仍只限办公室地面）
+  WALK_AREA.tris.push(...FLOOR_AREA.tris);
+  const corr = root.getObjectByName('Corridor_floor');
+  if (corr) corr.traverse(m => { if (m.isMesh) areaTris(m, WALK_AREA, true); });
+  areaEdges(WALK_AREA);
   for (const o of root.children) {
     if (!/^(Wall_|Glass_|Door_)/.test(o.name)) continue;
     const obb = worldOBBFromObject(o);
@@ -1148,9 +1169,9 @@ function setupColliders(root) {
   }
 }
 
-function inFloor(x, z) {
-  if (!floorTris.length) return true;
-  for (const t of floorTris) {
+function inFloor(x, z, area = FLOOR_AREA) {
+  if (!area.tris.length) return true;
+  for (const t of area.tris) {
     const v0x = t.cx - t.ax, v0z = t.cz - t.az;
     const v1x = t.bx - t.ax, v1z = t.bz - t.az;
     const v2x = x - t.ax, v2z = z - t.az;
@@ -1249,15 +1270,15 @@ function satMTV(a, b, eps = COLLIDE_EPS) {
   return { x: bestX * push, z: bestZ * push, pen: minPen };
 }
 
-function floorBoundaryPush(obb) {
-  if (!floorEdges.length) return { x: 0, z: 0, out: false };
+function floorBoundaryPush(obb, area = FLOOR_AREA) {
+  if (!area.edges.length) return { x: 0, z: 0, out: false };
   const pts = [...obbCorners(obb, 0.01), [obb.cx, obb.cz]];
   let px = 0, pz = 0, out = false;
   for (const [kx, kz] of pts) {
-    if (inFloor(kx + px, kz + pz)) continue;
+    if (inFloor(kx + px, kz + pz, area)) continue;
     out = true;
     let bestE = null, bestD = Infinity;
-    for (const e of floorEdges) {
+    for (const e of area.edges) {
       const t = THREE.MathUtils.clamp((kx + px - e.ax) * e.dx + (kz + pz - e.az) * e.dz, 0, e.len);
       const cx = e.ax + e.dx * t, cz = e.az + e.dz * t;
       const d = Math.hypot(kx + px - cx, kz + pz - cz);
@@ -3916,8 +3937,10 @@ function loadAuth() {
 function saveAuth(a) {
   try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch { /* ignore */ }
 }
-// 人物形象（Kenney Blocky Characters，CC0）：18 套皮肤 a–r，未选择时随机分配一套并记住
+// 人物形象：18 种衬衫配色 a–r（另按编号搭配裤子 / 帽子 / 肤色 / 胡子 / 咖啡杯），未选择时随机分配一种并记住
 const AV_SKINS = 'abcdefghijklmnopqr'.split('');
+const AV_COLORS = ['#8fb8de', '#e9a6a1', '#9bc59d', '#f2d38a', '#c7b8e6', '#6f93c2', '#e8e1d0', '#d98c5f', '#6fa8a0',
+  '#b5c99a', '#f0b6c8', '#9aa5b1', '#4f6f99', '#c9a27e', '#a7c4d9', '#d4776b', '#86b3a8', '#e2c08d'];   // 衬衫颜色（a 为参考图的浅蓝条纹）
 function mySkin() {
   if (!AV_SKINS.includes(myAuth.skin)) {
     myAuth.skin = AV_SKINS[Math.floor(Math.random() * AV_SKINS.length)];
@@ -4085,127 +4108,156 @@ function makeCursor3D(peer) {
   return { group: g, tag, tagEl, dotMat };
 }
 
-// ---------- 第一人称人物：其他成员进入第一人称时，在场景中显示其专属色人物（行走/奔跑/跳跃动作 + 朝向 + 昵称） ----------
-const AV_GEO = {
-  torso: new THREE.CapsuleGeometry(0.17, 0.36, 6, 14),
-  head: new THREE.SphereGeometry(0.125, 22, 16),
-  visor: new THREE.BoxGeometry(0.17, 0.05, 0.06),
-  leg: new THREE.CapsuleGeometry(0.068, 0.66, 4, 10),
-  arm: new THREE.CapsuleGeometry(0.055, 0.5, 4, 10),
-  blob: new THREE.CircleGeometry(0.34, 28),
-};
-const AV_SKIN = new THREE.MeshStandardMaterial({ color: 0xf1ede6, roughness: 0.55 });
-const AV_VISOR = new THREE.MeshBasicMaterial({ color: 0x1c2530 });
+// ---------- 第一人称人物：低多边形小人（鸭舌帽 + 黑框眼镜 + 条纹短袖衬衫 + 白 T + 卷边裤 + 帆布鞋 + 咖啡杯） ----------
+// 其他成员进入第一人称时显示；按真人比例：身高约 1.76m、肩宽约 0.5m，眼睛高度与第一人称视点（1.62m）一致
+const AV_HEIGHT = 1.76;
+const AV_HIP = 0.86;                 // 胯（大腿转轴）高度
+const AV_KNEE = 0.43;                // 膝盖到胯的长度（大腿）
+const AV_THIGH_R = 0.078;
+const AV_SIT_HIP = AV_HIP - AV_THIGH_R;   // 坐下时整体下移量：大腿水平、底面贴座面
+const AV_SH_Y = 1.42;                // 肩高
+const AV_NECK_Y = 1.5;               // 头部转轴（脖子顶）
+const AV_GEO = (() => {
+  const box = (w, h, d, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(0, y, z);
+  const cyl = (rt, rb, h, y, seg = 6) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, y, 0);
+  return {
+    thigh: cyl(0.082, 0.074, AV_KNEE, -AV_KNEE / 2),
+    shin: cyl(0.072, 0.068, 0.35, -0.175),
+    cuff: cyl(0.08, 0.08, 0.075, -0.32),
+    shoe: box(0.11, 0.075, 0.26, -0.4, -0.035),
+    sole: box(0.118, 0.03, 0.272, -0.4 - 0.05, -0.035),
+    lace: box(0.07, 0.012, 0.1, -0.36, -0.1),
+    hips: box(0.33, 0.16, 0.2, AV_HIP + 0.04),
+    shirt: box(0.38, 0.53, 0.225, 1.18),
+    hem: box(0.395, 0.06, 0.235, 0.93),
+    tee: box(0.15, 0.5, 0.012, 1.19, -0.117),
+    collar: box(0.26, 0.05, 0.2, 1.45, 0.005),
+    neck: cyl(0.055, 0.06, 0.09, AV_NECK_Y - 0.04),
+    sleeve: box(0.125, 0.25, 0.135, -0.1),
+    forearm: cyl(0.043, 0.038, 0.24, -0.12),
+    hand: box(0.075, 0.095, 0.06, -0.28),
+    cup: cyl(0.042, 0.034, 0.12, 0, 8),
+    lid: cyl(0.046, 0.046, 0.025, 0.07, 8),
+    head: box(0.19, 0.22, 0.205, 0.11),
+    ear: box(0.03, 0.055, 0.045, 0.1),
+    beard: box(0.198, 0.07, 0.12, 0.03, -0.045),     // 络腮胡：沿下颌一圈
+    chin: box(0.11, 0.06, 0.04, 0.012, -0.1),
+    stache: box(0.09, 0.02, 0.02, 0.078, -0.108),
+    mouth: box(0.05, 0.014, 0.006, 0.05, -0.105),
+    rim: box(0.078, 0.05, 0.014, 0.135, -0.108),
+    lens: box(0.058, 0.032, 0.006, 0.135, -0.114),
+    eye: box(0.02, 0.02, 0.004, 0.133, -0.118),
+    bridge: box(0.04, 0.012, 0.012, 0.145, -0.108),
+    cap: box(0.205, 0.075, 0.222, 0.235),
+    brim: box(0.18, 0.018, 0.11, 0.205, -0.15),
+    blob: new THREE.CircleGeometry(0.32, 24),
+  };
+})();
 const AV_BLOB = new THREE.MeshBasicMaterial({ color: 0x1c2530, transparent: true, opacity: 0.16, depthWrite: false });
 const _avV = new THREE.Vector3();
-const AV_HEIGHT = 1.78;
-let avKit = null, avKitState = 'idle';   // idle | loading | ready | failed
-function loadAvatarKit() {
-  if (avKitState !== 'idle') return;
-  avKitState = 'loading';
-  new GLTFLoader().loadAsync('avatars/character.glb').then(gltf => {
-    const src = gltf.scene;
-    src.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(src);
-    const clips = {};
-    for (const c of gltf.animations) clips[c.name] = c;
-    let baseMat = null;
-    src.traverse(o => { if (o.isMesh && !baseMat) baseMat = o.material; });
-    if (baseMat?.map) baseMat.map.magFilter = THREE.NearestFilter;
-    avKit = { src, scale: AV_HEIGHT / (box.max.y - box.min.y), minY: box.min.y, clips, baseMat, tex: { a: baseMat?.map } };
-    avKitState = 'ready';
-    redraw();
-  }).catch(err => {
-    console.warn('人物模型载入失败，改用简易人物', err);
-    avKitState = 'failed';
-    redraw();
-  });
+// 每种形象一套共享材质（衬衫条纹贴图 + 裤子 / 帽子 / 肤色 / 胡子 组合）
+const AV_PANTS = ['#1f2226', '#2b3a4e', '#5f5443', '#1f2226', '#3c3f44', '#2b3a4e'];
+const AV_SKIN_TONES = ['#e2a982', '#d49a70', '#eab995', '#c4865f'];
+const AV_CAPS = ['#1d1f22', '#1d1f22', '#2b3a4e', '#7a2e2e', '#1d1f22', '#3d4a2e'];
+const avMatCache = new Map();
+function avLook(k) {
+  const i = Math.max(0, AV_SKINS.indexOf(k));
+  return { shirt: AV_COLORS[i], pants: AV_PANTS[i % 6], skin: AV_SKIN_TONES[(i * 3) % 4], cap: AV_CAPS[(i * 5) % 6], beard: i % 3 !== 2, cupOn: i % 2 === 0 };
 }
-function avSkinTexture(k) {
-  if (!AV_SKINS.includes(k)) k = 'a';
-  if (!avKit.tex[k]) {
-    const t = new THREE.TextureLoader().load(`avatars/Textures/texture-${k}.png`, () => redraw());
-    t.flipY = false;
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;   // 模型 UV 超出 0–1，必须平铺（与 GLB 自带贴图的采样器一致）
-    t.magFilter = THREE.NearestFilter;
-    avKit.tex[k] = t;
-  }
-  return avKit.tex[k];
-}
-function makeBlockyAvatar(peer) {
-  const g = new THREE.Group();
-  g.name = 'Avatar_' + peer.id;
-  const model = avKit.src.clone(true);
-  model.scale.setScalar(avKit.scale);
-  model.position.y = -avKit.minY * avKit.scale;
-  model.rotation.y = Math.PI;                 // 模型正面朝 +Z，转成与第一人称一致的 -Z 朝向
-  const mat = avKit.baseMat.clone();
-  mat.map = avSkinTexture(peer.skin);
-  model.traverse(o => { if (o.isMesh) { o.material = mat; o.raycast = () => {}; } });
-  g.add(model);
-  const mixer = new THREE.AnimationMixer(model);
-  const acts = {};
-  for (const n of ['idle', 'walk', 'sprint', 'sit']) {
-    if (!avKit.clips[n]) continue;
-    acts[n] = mixer.clipAction(avKit.clips[n]);
-    acts[n].enabled = true;
-  }
-  const cur = acts.idle ? 'idle' : null;
-  if (cur) acts[cur].play();
-  const blob = new THREE.Mesh(AV_GEO.blob, AV_BLOB);
-  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.renderOrder = 2;
-  blob.raycast = () => {};
-  g.add(blob);
-  const tagEl = document.createElement('div');
-  tagEl.className = 'remote-avatar-tag';
-  tagEl.dataset.peer = peer.id;
-  tagEl.style.background = peer.color;
-  tagEl.textContent = peer.name;
-  const tag = new CSS2DObject(tagEl);
-  tag.position.y = AV_HEIGHT + 0.2;
-  g.add(tag);
-  g.visible = false; tag.visible = false;
-  scene.add(g);
-  return {
-    blocky: true, group: g, model, mixer, acts, cur, head: model.getObjectByName('head'),
-    mat, skin: peer.skin, tag, tagEl, yaw: 0, spd: 0, last: 0, color: peer.color,
+function avMats(k) {
+  if (avMatCache.has(k)) return avMatCache.get(k);
+  const L = avLook(k);
+  // 场景是浅灰白模的柔和灯光，给人物加一点自发光让衣服颜色更鲜明
+  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.28), roughness: 0.78, flatShading: true, ...o });
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 32;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = L.shirt; cx.fillRect(0, 0, 32, 32);
+  cx.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let x = 2; x < 32; x += 6) cx.fillRect(x, 0, 1, 32);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  const shirtC = new THREE.Color(L.shirt);
+  const M = {
+    shirt: m(0xffffff, { map: tex, emissive: 0x484848, emissiveMap: tex }),
+    collar: m(shirtC.clone().multiplyScalar(0.85)),
+    tee: m('#eeeae3'), pants: m(L.pants), skin: m(L.skin),
+    beard: m('#2e2f33'), frame: m('#111214', { roughness: 0.4 }), eye: m('#1b1c1f'),
+    cap: m(L.cap), shoe: m('#1b1d21'), sole: m('#e9e0cf'), lace: m('#d9d3c6'),
+    cup: m('#b98c5e'), lid: m('#1d1f22'),
   };
+  avMatCache.set(k, M);
+  return M;
 }
-function makeAvatar(peer) {
-  if (avKitState === 'ready') return makeBlockyAvatar(peer);
-  const col = new THREE.Color(peer.color);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.04 });
-  const limbMat = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.6), roughness: 0.6 });
-  const g = new THREE.Group();
-  g.name = 'Avatar_' + peer.id;
+function avBuildBody(g, M, L) {
+  const mesh = (geo, mat, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
   const body = new THREE.Group();           // 上半身（随步伐起伏、奔跑前倾）
   g.add(body);
-  const torso = new THREE.Mesh(AV_GEO.torso, bodyMat);
-  torso.position.y = 1.12; torso.scale.z = 0.74;
+  mesh(AV_GEO.hips, M.pants, body);
+  mesh(AV_GEO.shirt, M.shirt, body);
+  mesh(AV_GEO.hem, M.shirt, body);
+  mesh(AV_GEO.tee, M.tee, body);
+  mesh(AV_GEO.collar, M.collar, body);
+  mesh(AV_GEO.neck, M.skin, body);
   const head = new THREE.Group();
-  head.position.y = 1.6;
-  const skull = new THREE.Mesh(AV_GEO.head, AV_SKIN);
-  const visor = new THREE.Mesh(AV_GEO.visor, AV_VISOR);
-  visor.position.set(0, 0.015, -0.1);
-  head.add(skull, visor);
-  body.add(torso, head);
+  head.position.y = AV_NECK_Y;
+  body.add(head);
+  mesh(AV_GEO.head, M.skin, head);
+  mesh(AV_GEO.ear, M.skin, head, -0.105); mesh(AV_GEO.ear, M.skin, head, 0.105);
+  if (L.beard) { mesh(AV_GEO.beard, M.beard, head); mesh(AV_GEO.chin, M.beard, head); mesh(AV_GEO.stache, M.beard, head); }
+  else mesh(AV_GEO.mouth, M.eye, head);
+  for (const sd of [-1, 1]) {
+    mesh(AV_GEO.rim, M.frame, head, 0.047 * sd);
+    mesh(AV_GEO.lens, M.skin, head, 0.047 * sd);
+    mesh(AV_GEO.eye, M.eye, head, 0.047 * sd);
+  }
+  mesh(AV_GEO.bridge, M.frame, head);
+  mesh(AV_GEO.cap, M.cap, head);
+  mesh(AV_GEO.brim, M.cap, head);
+  // 手臂：肩 → 肘两级转轴；+X 为人物右手（面朝 -Z），右手端咖啡
   const arms = [-1, 1].map(sd => {
-    const pv = new THREE.Group();
-    pv.position.set(0.235 * sd, 1.39, 0);
-    const m = new THREE.Mesh(AV_GEO.arm, limbMat);
-    m.position.y = -0.29;
-    pv.add(m); body.add(pv);
-    return pv;
+    const sh = new THREE.Group();
+    sh.position.set(0.245 * sd, AV_SH_Y, 0);
+    mesh(AV_GEO.sleeve, M.shirt, sh);
+    const el = new THREE.Group();
+    el.position.y = -0.22;
+    sh.add(el);
+    mesh(AV_GEO.forearm, M.skin, el);
+    mesh(AV_GEO.hand, M.skin, el);
+    if (sd > 0 && L.cupOn) {
+      const cup = new THREE.Group();
+      cup.position.set(0, -0.28, -0.045);
+      mesh(AV_GEO.cup, M.cup, cup); mesh(AV_GEO.lid, M.lid, cup);
+      cup.rotation.x = -1.25;                // 抵消肩 + 肘的转角，杯子保持竖直
+      el.add(cup);
+    }
+    body.add(sh);
+    return { sh, el, cup: sd > 0 && L.cupOn };
   });
+  // 腿：胯 → 膝两级转轴
   const legs = [-1, 1].map(sd => {
-    const pv = new THREE.Group();
-    pv.position.set(0.09 * sd, 0.8, 0);
-    const m = new THREE.Mesh(AV_GEO.leg, limbMat);
-    m.position.y = -0.39;
-    pv.add(m); g.add(pv);
-    return pv;
+    const hip = new THREE.Group();
+    hip.position.set(0.092 * sd, AV_HIP, 0);
+    mesh(AV_GEO.thigh, M.pants, hip);
+    const knee = new THREE.Group();
+    knee.position.y = -AV_KNEE;
+    hip.add(knee);
+    mesh(AV_GEO.shin, M.pants, knee);
+    mesh(AV_GEO.cuff, M.pants, knee);
+    mesh(AV_GEO.shoe, M.shoe, knee);
+    mesh(AV_GEO.sole, M.sole, knee);
+    mesh(AV_GEO.lace, M.lace, knee);
+    g.add(hip);
+    return { hip, knee };
   });
+  return { body, head, arms, legs };
+}
+function makeAvatar(peer) {
+  const g = new THREE.Group();
+  g.name = 'Avatar_' + peer.id;
+  const parts = avBuildBody(g, avMats(peer.skin), avLook(peer.skin));
   const blob = new THREE.Mesh(AV_GEO.blob, AV_BLOB);
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.renderOrder = 2;
   g.add(blob);
@@ -4216,47 +4268,40 @@ function makeAvatar(peer) {
   tagEl.style.background = peer.color;
   tagEl.textContent = peer.name;
   const tag = new CSS2DObject(tagEl);
-  tag.position.y = 1.98;
+  tag.position.y = AV_HEIGHT + 0.2;
   g.add(tag);
   g.visible = false; tag.visible = false;
   scene.add(g);
-  return { group: g, body, head, arms, legs, tag, tagEl, bodyMat, limbMat, yaw: 0, spd: 0, phase: 0, last: 0, color: peer.color };
+  return { group: g, ...parts, blob, tag, tagEl, skin: peer.skin, yaw: 0, spd: 0, phase: 0, sitK: 0, last: 0, color: peer.color };
 }
 function disposeAvatar(p) {
   const A = p.avatar;
   if (!A) return;
   A.tag.removeFromParent(); A.tagEl.remove();
-  A.group.removeFromParent();
-  if (A.blocky) { A.mixer.stopAllAction(); A.mat.dispose(); }
-  else { A.bodyMat.dispose(); A.limbMat.dispose(); }
+  A.group.removeFromParent();           // 几何体与材质为全局共享缓存，不逐个释放
   p.avatar = null;
 }
 function updateAvatar(p, now) {
   const s = p.av;
   const want = !!(p.avOn && s && mode === 'office' && now - s.at < 20000);
-  const A = p.avatar;
   if (!want) {
+    const A = p.avatar;
     if (A && A.group.visible) { A.group.visible = false; A.tag.visible = false; return true; }
     return false;
   }
-  // 方块人素材：载入中先不显示（避免简易人物闪一下），载入失败则用简易人物
-  if (avKitState === 'idle') loadAvatarKit();
-  if (avKitState === 'loading') return false;
-  if (A && !A.blocky && avKitState === 'ready') disposeAvatar(p);
+  if (p.avatar && p.skin && p.avatar.skin !== p.skin) {      // 换形象：重建人物（保留当前位置朝向）
+    const old = p.avatar;
+    disposeAvatar(p);
+    p.avatar = makeAvatar(p);
+    Object.assign(p.avatar, { yaw: old.yaw, sitK: old.sitK, last: old.last });
+    p.avatar.group.position.copy(old.group.position);
+    p.avatar.group.visible = old.group.visible; p.avatar.tag.visible = old.tag.visible;
+  }
   if (!p.avatar) p.avatar = makeAvatar(p);
   const av = p.avatar;
   if (av.color !== p.color) {
     av.color = p.color;
-    if (!av.blocky) {
-      av.bodyMat.color.set(p.color);
-      av.limbMat.color.set(p.color).multiplyScalar(0.6);
-    }
     av.tagEl.style.background = p.color;
-  }
-  if (av.blocky && p.skin && av.skin !== p.skin) {
-    av.skin = p.skin;
-    av.mat.map = avSkinTexture(p.skin);
-    av.mat.needsUpdate = true;
   }
   if (av.tagEl.textContent !== p.name) av.tagEl.textContent = p.name;
   const dt = av.last ? Math.min(0.05, (now - av.last) / 1000) : 0.016;
@@ -4265,48 +4310,45 @@ function updateAvatar(p, now) {
     av.group.visible = true; av.tag.visible = true;
     av.group.position.set(s.x, s.y, s.z);
     av.yaw = s.yaw;
+    av.sitK = s.sit ? 1 : 0;
   }
   const k = 1 - Math.exp(-12 * dt);
-  _avV.set(s.x, s.y + (s.sit && av.blocky ? (s.st || SEAT_TOP) - SIT_HIP : 0), s.z);
+  _avV.set(s.x, s.y + (s.sit ? (s.st || SEAT_TOP) - AV_SIT_HIP : 0), s.z);
   const gap = av.group.position.distanceTo(_avV);
   if (gap > 4) av.group.position.copy(_avV); else av.group.position.lerp(_avV, k);
+  av.blob.position.y = 0.006 - (av.group.position.y - s.y);   // 影子始终贴地
   let dy = s.yaw - av.yaw;
   dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   av.yaw += dy * k;
   av.group.rotation.y = av.yaw;
-  av.spd += ((s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
-  if (av.blocky) {
-    const want = s.sit ? 'sit' : av.spd > 3.9 ? 'sprint' : av.spd > 0.3 ? 'walk' : 'idle';
-    const next = av.acts[want] ? want : av.cur;
-    if (next && next !== av.cur) {
-      const a = av.acts[next];
-      a.reset().play();
-      if (av.cur) a.crossFadeFrom(av.acts[av.cur], 0.22, false);
-      av.cur = next;
-    }
-    if (av.acts.walk) av.acts.walk.timeScale = THREE.MathUtils.clamp(av.spd / FP_WALK, 0.55, 1.5);
-    if (av.acts.sprint) av.acts.sprint.timeScale = s.air ? 0.35 : THREE.MathUtils.clamp(av.spd / FP_RUN, 0.7, 1.3);
-    if (av.head) av.head.quaternion.identity();
-    av.mixer.update(dt);
-    if (av.head) av.head.rotateX(-THREE.MathUtils.clamp((s.pitch || 0) * 0.6, -0.5, 0.5));
-    return true;
-  }
-  const walk = Math.min(1, av.spd / 2.4);
+  av.spd += ((s.sit ? 0 : s.spd || 0) - av.spd) * Math.min(1, 8 * dt);
+  const sitGoal = s.sit ? 1 : 0, sitPrev = av.sitK;
+  av.sitK += (sitGoal - av.sitK) * Math.min(1, 10 * dt);
+  if (Math.abs(sitGoal - av.sitK) < 0.002) av.sitK = sitGoal;
+  const sitK = av.sitK, air = s.air && !s.sit ? 1 : 0;
+  const walk = Math.min(1, av.spd / 2.4) * (1 - sitK) * (1 - air);
+  const run = Math.min(1, Math.max(0, (av.spd - 3) / 2.4));
   av.phase += dt * (3.2 + av.spd * 1.9);
-  const sw = Math.sin(av.phase) * (0.35 + 0.35 * Math.min(1, av.spd / 5)) * walk;
-  if (s.air) {
-    av.legs[0].rotation.x = 0.55; av.legs[1].rotation.x = -0.25;
-    av.arms[0].rotation.x = -0.9; av.arms[1].rotation.x = -0.9;
-    av.arms[0].rotation.z = -0.35; av.arms[1].rotation.z = 0.35;
-  } else {
-    av.legs[0].rotation.x = sw; av.legs[1].rotation.x = -sw;
-    av.arms[0].rotation.x = -sw * 0.9; av.arms[1].rotation.x = sw * 0.9;
-    av.arms[0].rotation.z = -0.06; av.arms[1].rotation.z = 0.06;
-  }
-  av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.035 * walk;
-  av.body.rotation.x = -Math.min(0.16, av.spd * 0.028);
+  const amp = (0.42 + 0.3 * run) * walk;
+  const sw = Math.sin(av.phase) * amp;
+  // 腿：行走前后摆动、后摆时屈膝；坐姿大腿抬平（+90° 朝前）、小腿垂下（膝 -90°）；跳跃收腿
+  av.legs.forEach((L, i) => {
+    const ph = i === 0 ? sw : -sw;
+    const bend = Math.max(0, i === 0 ? -Math.sin(av.phase) : Math.sin(av.phase)) * (0.5 + 0.5 * run) * walk;
+    L.hip.rotation.x = ph + sitK * Math.PI / 2 + air * (i === 0 ? 0.6 : -0.15);
+    L.knee.rotation.x = -bend - sitK * Math.PI / 2 - air * (i === 0 ? 0.9 : 0.3);
+  });
+  // 手臂：与腿反向摆动；端杯的右手肘部弯曲保持杯子在胸前
+  av.arms.forEach((A, i) => {
+    const ph = i === 0 ? -sw * 0.85 : sw * 0.85;
+    A.sh.rotation.x = (A.cup ? ph * 0.3 + 0.1 : ph) + sitK * 0.35 + air * -0.5;
+    A.sh.rotation.z = (i === 0 ? -0.08 : 0.08) * (1 + air * 3);
+    A.el.rotation.x = A.cup ? 1.15 - sitK * 0.3 : 0.12 + 0.5 * run * walk + sitK * 0.6;
+  });
+  av.body.position.y = Math.abs(Math.cos(av.phase)) * 0.03 * walk;
+  av.body.rotation.x = -Math.min(0.16, av.spd * 0.028) * (1 - sitK);
   av.head.rotation.x = THREE.MathUtils.clamp((s.pitch || 0) * 0.7, -0.6, 0.6);
-  return gap > 0.002 || Math.abs(dy) > 0.001 || av.spd > 0.03 || walk > 0.01;
+  return gap > 0.002 || Math.abs(dy) > 0.001 || av.spd > 0.03 || walk > 0.01 || sitK !== sitPrev;
 }
 
 function sweepOrphanPeerTags() {
@@ -4523,8 +4565,10 @@ function renderSkinPicker() {
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(k === authSkinSel));
-    b.title = '形象 ' + k.toUpperCase();
-    b.innerHTML = `<img alt="" src="avatars/previews/character-${k}.png">`;
+    b.title = '颜色 ' + (AV_SKINS.indexOf(k) + 1);
+    const L = avLook(k);
+    b.innerHTML = '<span class="av-ico"><i class="cap"></i><i class="face"></i><i class="shirt"></i><i class="pants"></i></span>';
+    for (const [n, v] of [['--shirt', L.shirt], ['--pants', L.pants], ['--skin', L.skin], ['--cap', L.cap]]) b.style.setProperty(n, v);
     b.onclick = () => {
       authSkinSel = k;
       for (const x of authSkins.children) x.setAttribute('aria-checked', String(x === b));
@@ -5434,7 +5478,7 @@ function doorRayHit(raycaster, maxDist = Infinity) {
 }
 
 // ================= 座椅：第一人称对准椅子按 E（或点击）坐下，WASD / 空格起身；他人看到坐姿 =================
-const SEAT_TOP = 0.485, SOFA_TOP = 0.44, SIT_HIP = 0.395, SIT_EYE_UP = 0.72;
+const SEAT_TOP = 0.485, SOFA_TOP = 0.44, SIT_EYE_UP = 0.72;
 function chairOf(o) { for (; o; o = o.parent) if (/^Chair_/.test(o.name)) return o; return null; }
 const _seatV = new THREE.Vector3();
 // 命中椅子 → 坐这把椅子；命中沙发 → 坐离命中点最近的座位点（模型里的 Seat_* 标记）
@@ -5500,7 +5544,7 @@ function fpMovableOBBs() {
 function resolveFPHorizontal(movOBBs) {
   for (let iter = 0; iter < 4; iter++) {
     const pOBB = { cx: fp.x, cz: fp.z, hx: FP_R, hz: FP_R, uxX: 1, uxZ: 0, uzX: 0, uzZ: 1, y0: fp.y + 0.02, y1: fp.y + FP_H };
-    const bPush = floorBoundaryPush(pOBB);
+    const bPush = floorBoundaryPush(pOBB, WALK_AREA);
     if (Math.abs(bPush.x) > 1e-5 || Math.abs(bPush.z) > 1e-5) {
       fp.x += bPush.x; fp.z += bPush.z;
       pOBB.cx = fp.x; pOBB.cz = fp.z;
@@ -5698,7 +5742,7 @@ function fpStandUp() {
   fp.x = s.x - s.f.x * back; fp.z = s.z - s.f.z * back; fp.y = 0;
   const bx = fp.x, bz = fp.z;
   resolveFPHorizontal(fpMovableOBBs());
-  if (Math.hypot(fp.x - bx, fp.z - bz) > 0.15 || !inFloor(fp.x, fp.z)) { fp.x = st.standX; fp.z = st.standZ; resolveFPHorizontal(fpMovableOBBs()); }
+  if (Math.hypot(fp.x - bx, fp.z - bz) > 0.15 || !inFloor(fp.x, fp.z, WALK_AREA)) { fp.x = st.standX; fp.z = st.standZ; resolveFPHorizontal(fpMovableOBBs()); }
   fp.vx = fp.vy = fp.vz = 0;
   fp.onGround = true;
   fpTargetAt = 0;
