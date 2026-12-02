@@ -4171,6 +4171,9 @@ authForm.onsubmit = async e => {
 
 async function requestEnterEdit(keepSelection = true) {
   if (uiMode === 'edit') return true;
+  // 云端连接尚未建立时先等待，避免在「单机模式」下进入编辑、之后的改动全部没有上传
+  await collab.ready;
+  if (uiMode === 'edit') return true;
   if (collab.isCloud && !collab.passVerified) {
     if (myAuth.name && myAuth.pass) {
       const ok = await collab.verifyPass(myAuth.pass);
@@ -4221,6 +4224,8 @@ const collab = (() => {
   let lastCursorSent = 0, lastDragSent = 0, lastCamSent = 0;
   let curLockId = null, curLockEdit = false, curLockDrag = false;
   let infoTimers = new Map(), boardTimers = new Map();
+  let readyResolve;
+  const ready = new Promise(r => { readyResolve = r; });
   const curRay = new THREE.Raycaster(), curNdc = new THREE.Vector2();
 
   const camSnapshot = () => {
@@ -4568,13 +4573,57 @@ const collab = (() => {
     sendMsg({ type: 'board_drag', id: b.id, p: wp.toArray().map(v => +v.toFixed(4)), q: wq.toArray().map(v => +v.toFixed(4)), w: +b.w.toFixed(4), h: +b.h.toFixed(4) });
   }
 
+  // ---- 云端写入统一出口：按顺序串行写入；口令未验证时先补验证，失败则弹窗索要口令并把积压改动补传 ----
+  let writeChain = Promise.resolve();
+  const pendingWrites = [];
+  let authPrompting = false, lastWarnAt = 0;
+  function rpcWrite(rpcName, params, failMsg) {
+    if (!sb) return;
+    const job = { rpcName, params, failMsg };
+    if (passVerified) { runWrite(job); return; }
+    pendingWrites.push(job);
+    ensureVerifiedThenFlush();
+  }
+  function runWrite(job) {
+    writeChain = writeChain.then(async () => {
+      const { error } = await sb.rpc(job.rpcName, { p_room: room, p_pass: myAuth.pass, ...job.params });
+      if (error) {
+        console.warn('Cloud write failed:', job.rpcName, error);
+        if (/invalid_passcode/.test(error.message || '')) {
+          passVerified = false;
+          pendingWrites.push(job);
+          ensureVerifiedThenFlush();
+        } else {
+          showToast(job.failMsg + '（网络异常，刷新前请确认已保存）', true, 4000);
+        }
+      }
+    }).catch(err => {
+      console.warn('Cloud write error:', err);
+      showToast(job.failMsg + '（网络异常，刷新前请确认已保存）', true, 4000);
+    });
+  }
+  function flushPending() { while (pendingWrites.length) runWrite(pendingWrites.shift()); }
+  async function ensureVerifiedThenFlush() {
+    if (authPrompting) return;
+    authPrompting = true;
+    try {
+      if (myAuth.pass && await verifyPass(myAuth.pass)) { flushPending(); return; }
+      if (Date.now() - lastWarnAt > 4000) {
+        lastWarnAt = Date.now();
+        showToast('改动还没保存到云端：请输入团队编辑口令', true, 3500);
+      }
+      const ok = await openAuthDialog(false);
+      if (ok && passVerified) flushPending();
+      else showToast('未验证口令，本次改动只保存在本机，刷新后会被云端布局覆盖', true, 4500);
+    } finally {
+      authPrompting = false;
+    }
+  }
+
   async function commitItemPos(it) {
     const pos = layout.pos[it.name];
     sendMsg({ type: 'commit_item', itemId: it.name, pos });
-    if (sb && passVerified) {
-      sb.rpc('office_upsert_item', { p_room: room, p_pass: myAuth.pass, p_item_id: it.name, p_pos: pos, p_info: null, p_actor: myDisplayName() })
-        .then(({ error }) => { if (error) showToast('云端保存失败：口令已失效或网络异常', true); });
-    }
+    rpcWrite('office_upsert_item', { p_item_id: it.name, p_pos: pos, p_info: null, p_actor: myDisplayName() }, '云端保存失败');
   }
 
   function commitItemInfoDebounced(it) {
@@ -4582,19 +4631,14 @@ const collab = (() => {
     infoTimers.set(it.name, setTimeout(() => {
       const info = layout.info[it.name];
       sendMsg({ type: 'commit_item', itemId: it.name, info });
-      if (sb && passVerified) {
-        sb.rpc('office_upsert_item', { p_room: room, p_pass: myAuth.pass, p_item_id: it.name, p_pos: null, p_info: info, p_actor: myDisplayName() });
-      }
+      rpcWrite('office_upsert_item', { p_item_id: it.name, p_pos: null, p_info: info, p_actor: myDisplayName() }, '云端信息保存失败');
     }, 350));
   }
 
   function commitBoard(b) {
     const data = boardRecord(b);
     sendMsg({ type: 'commit_board', data });
-    if (sb && passVerified) {
-      sb.rpc('office_upsert_board', { p_room: room, p_pass: myAuth.pass, p_board_id: b.id, p_data: data, p_actor: myDisplayName() })
-        .then(({ error }) => { if (error) showToast('云端画板保存失败', true); });
-    }
+    rpcWrite('office_upsert_board', { p_board_id: b.id, p_data: data, p_actor: myDisplayName() }, '云端画板保存失败');
   }
 
   function commitBoardDebounced(b) {
@@ -4603,19 +4647,15 @@ const collab = (() => {
   }
 
   function deleteBoardRemote(id) {
+    clearTimeout(boardTimers.get(id));
     sendMsg({ type: 'delete_board', id });
-    if (sb && passVerified) {
-      sb.rpc('office_delete_board', { p_room: room, p_pass: myAuth.pass, p_board_id: id });
-    }
+    rpcWrite('office_delete_board', { p_board_id: id }, '云端删除画板失败');
   }
 
   function commitModel(it) {
     const data = customModelRecord(it);
     sendMsg({ type: 'commit_model', data });
-    if (sb && passVerified) {
-      sb.rpc('office_upsert_board', { p_room: room, p_pass: myAuth.pass, p_board_id: it.id, p_data: data, p_actor: myDisplayName() })
-        .then(({ error }) => { if (error) showToast('云端模型保存失败', true); });
-    }
+    rpcWrite('office_upsert_board', { p_board_id: it.id, p_data: data, p_actor: myDisplayName() }, '云端模型保存失败');
   }
 
   function commitModelDebounced(it) {
@@ -4624,25 +4664,20 @@ const collab = (() => {
   }
 
   function deleteModelRemote(id) {
+    clearTimeout(boardTimers.get(id));
     sendMsg({ type: 'delete_model', id });
-    if (sb && passVerified) {
-      sb.rpc('office_delete_board', { p_room: room, p_pass: myAuth.pass, p_board_id: id });
-    }
+    rpcWrite('office_delete_board', { p_board_id: id }, '云端删除模型失败');
   }
 
   function replaceAll() {
     sendMsg({ type: 'commit_all', layout });
-    if (sb && passVerified) {
-      const merged = [...(layout.boards || []), ...(layout.models || [])];
-      sb.rpc('office_replace_layout', { p_room: room, p_pass: myAuth.pass, p_pos: layout.pos, p_info: layout.info, p_boards: merged, p_actor: myDisplayName() });
-    }
+    const merged = [...(layout.boards || []), ...(layout.models || [])];
+    rpcWrite('office_replace_layout', { p_pos: layout.pos, p_info: layout.info, p_boards: merged, p_actor: myDisplayName() }, '云端布局保存失败');
   }
 
   function resetPositions() {
     sendMsg({ type: 'commit_all', layout });
-    if (sb && passVerified) {
-      sb.rpc('office_reset_positions', { p_room: room, p_pass: myAuth.pass });
-    }
+    rpcWrite('office_reset_positions', {}, '云端复位失败');
   }
 
   async function uploadMedia(id, blob, ext, contentType) {
@@ -4693,12 +4728,17 @@ const collab = (() => {
     get isCloud() { return isCloud; },
     get passVerified() { return passVerified; },
     get room() { return room; },
+    get ready() { return ready; },
     async init() {
-      const cfg = getCloudConfig();
-      room = cfg.room;
-      renderPresenceUI();
-      if (cfg.supabaseUrl && cfg.supabaseAnonKey) await initCloud(cfg);
-      else initLocal();
+      try {
+        const cfg = getCloudConfig();
+        room = cfg.room;
+        renderPresenceUI();
+        if (cfg.supabaseUrl && cfg.supabaseAnonKey) await initCloud(cfg);
+        else initLocal();
+      } finally {
+        readyResolve();
+      }
     },
     syncPresence, verifyPass, broadcastCursorFromEvent, broadcastCameraThrottled,
     setLock, broadcastDrag, broadcastBoardDrag,
