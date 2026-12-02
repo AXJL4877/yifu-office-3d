@@ -3778,7 +3778,14 @@ function getCloudConfig() {
 }
 
 let myAuth = loadAuth();
-const myPeerId = 'p' + Math.random().toString(36).slice(2, 9);
+const TAB_ID_KEY = 'yifu-office-tab-id-v1';
+const myPeerId = (() => {
+  try {
+    let tid = sessionStorage.getItem(TAB_ID_KEY);
+    if (!tid) { tid = 'p' + Math.random().toString(36).slice(2, 9); sessionStorage.setItem(TAB_ID_KEY, tid); }
+    return tid;
+  } catch { return 'p' + Math.random().toString(36).slice(2, 9); }
+})();
 const myJoinedAt = Date.now() + Math.random();
 let myColor = (() => {
   try {
@@ -3906,13 +3913,23 @@ function makeCursor3D(peer) {
   ring.renderOrder = 34; dot.renderOrder = 35;
   const tagEl = document.createElement('div');
   tagEl.className = 'remote-cursor-tag';
+  tagEl.dataset.peer = peer.id;
   tagEl.style.background = peer.color;
   tagEl.textContent = peer.name;
   const tag = new CSS2DObject(tagEl);
   g.add(ring, dot, tag);
   g.visible = false;
   scene.add(g);
-  return { group: g, tagEl, dotMat };
+  return { group: g, tag, tagEl, dotMat };
+}
+
+function sweepOrphanPeerTags() {
+  for (const el of [...labels.domElement.querySelectorAll('.remote-cursor-tag')]) {
+    if (!remotePeers.has(el.dataset.peer)) el.remove();
+  }
+  for (const el of [...labels.domElement.querySelectorAll('.remote-lock-tag')]) {
+    if (!remoteLocks.has(el.dataset.peer)) el.remove();
+  }
 }
 
 function ensurePeer(data) {
@@ -3953,10 +3970,15 @@ function ensurePeer(data) {
 function removePeer(peerId) {
   const p = remotePeers.get(peerId);
   if (p) {
-    if (p.cursorObj) scene.remove(p.cursorObj.group);
+    if (p.cursorObj) {
+      p.cursorObj.tag.removeFromParent();
+      p.cursorObj.tagEl.remove();
+      p.cursorObj.group.removeFromParent();
+    }
     remotePeers.delete(peerId);
   }
   clearPeerLock(peerId);
+  sweepOrphanPeerTags();
   renderPresenceUI();
   redraw();
 }
@@ -3965,9 +3987,11 @@ function clearPeerLock(peerId) {
   const lk = remoteLocks.get(peerId);
   if (!lk) return;
   const oldItemId = lk.itemId;
-  if (lk.badge) scene.remove(lk.badge);
-  if (lk.boxHelper) { scene.remove(lk.boxHelper); lk.boxHelper.dispose(); }
+  if (lk.badge) lk.badge.removeFromParent();
+  if (lk.el) lk.el.remove();
+  if (lk.boxHelper) { lk.boxHelper.removeFromParent(); lk.boxHelper.dispose(); }
   remoteLocks.delete(peerId);
+  sweepOrphanPeerTags();
   restoreItemVisual(oldItemId);
   redraw();
 }
@@ -3983,6 +4007,7 @@ function setRemoteLock(peerId, name, color, itemId, editing, dragging) {
   if (!lk) {
     const el = document.createElement('div');
     el.className = 'remote-lock-tag';
+    el.dataset.peer = peerId;
     const badge = new CSS2DObject(el);
     scene.add(badge);
     const boxHelper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(color));
@@ -4235,20 +4260,23 @@ const collab = (() => {
     }
     if (msg.type === 'bye') { removePeer(msg.peerId); return; }
 
-    const peer = ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color });
-    if (msg.type === 'cursor' && peer) {
+    // 云端模式下以 Presence 为在线真源，避免刚离开成员的延迟广播把已清理的幽灵标签重新复活
+    const peer = isCloud ? remotePeers.get(msg.peerId) : ensurePeer({ id: msg.peerId, name: msg.name, color: msg.color });
+    if (msg.type === 'cursor') {
+      if (!peer) return;
       peer.targetPos.set(msg.x, msg.y, msg.z);
       if (!peer.hasCursor) { peer.curPos.copy(peer.targetPos); peer.hasCursor = true; }
       peer.lastCursorAt = performance.now();
       redraw();
       return;
     }
-    if (msg.type === 'cam' && peer) {
-      peer.cam = msg.cam;
+    if (msg.type === 'cam') {
+      if (peer) peer.cam = msg.cam;
       return;
     }
     if (msg.type === 'lock') {
-      setRemoteLock(msg.peerId, msg.name, msg.color, msg.itemId, !!msg.editing, !!msg.dragging);
+      if (!peer) return;
+      setRemoteLock(msg.peerId, peer.name, peer.color, msg.itemId, !!msg.editing, !!msg.dragging);
       return;
     }
     if (msg.type === 'drag') {
@@ -4408,11 +4436,18 @@ const collab = (() => {
         for (const id of [...remotePeers.keys()]) {
           if (!activeIds.has(id)) removePeer(id);
         }
+        for (const id of [...remoteLocks.keys()]) {
+          if (!activeIds.has(id)) clearPeerLock(id);
+        }
+        sweepOrphanPeerTags();
         if (ensureUniqueMyColor()) syncPresence();
         renderPresenceUI();
       });
       channel.on('presence', { event: 'leave' }, ({ key }) => {
-        if (key && key !== myPeerId) removePeer(key);
+        // 同一标签页刷新会沿用同一个 ID：旧连接的 leave 可能晚于新连接的 join 到达，这时该 ID 仍在线，不能删
+        if (!key || key === myPeerId) return;
+        if (channel.presenceState()[key]?.length) return;
+        removePeer(key);
       });
       channel.on('broadcast', { event: 'msg' }, ({ payload }) => handleMsg(payload));
       channel.subscribe(async st => {
@@ -4421,6 +4456,15 @@ const collab = (() => {
           renderPresenceUI();
         }
       });
+      const leaveCloud = () => {
+        try {
+          sendMsg({ type: 'bye' });
+          channel?.untrack();
+          sb?.realtime?.disconnect?.();
+        } catch { /* ignore */ }
+      };
+      addEventListener('pagehide', leaveCloud);
+      addEventListener('beforeunload', leaveCloud);
     } catch {
       isCloud = false; sb = null; channel = null;
       showToast('云端连接失败，已自动切回本机模式', true, 3200);
@@ -4618,6 +4662,7 @@ const collab = (() => {
       const active = mode === 'office' && p.hasCursor && (now - p.lastCursorAt < 6500);
       if (p.cursorObj.group.visible !== active) {
         p.cursorObj.group.visible = active;
+        p.cursorObj.tag.visible = active;
         needRedraw = true;
       }
       if (!active) continue;
@@ -4632,6 +4677,13 @@ const collab = (() => {
       p.cursorObj.group.quaternion.copy(camera.quaternion);
       const s = Math.max(0.45, Math.min(2.2, camera.position.distanceTo(p.curPos) * 0.055));
       p.cursorObj.group.scale.setScalar(s);
+      // 当对方已选中某物品且鼠标离该物品标签很近时，隐藏光标上的重复名字只留圆点，避免同一人出现两个重叠标签
+      const lk = remoteLocks.get(p.id);
+      const hideDupTag = Boolean(lk && lk.badge.visible && p.curPos.distanceTo(lk.badge.position) < 1.8);
+      if (p.cursorObj.tag.visible !== !hideDupTag) {
+        p.cursorObj.tag.visible = !hideDupTag;
+        needRedraw = true;
+      }
     }
     for (const lk of remoteLocks.values()) updateLockVisual(lk);
     return needRedraw;
